@@ -5,7 +5,13 @@
 -- Description : CCR update + CCR register + Saved CCR. Flags are written at the end of EX1.
 -- TODO        :
 --   * Keep the register signal named "ccr_r" (wave.do).
---   * Write order inside one cycle: restore, then EX1 flags (FlagEn / SETC), then clear.
+--   * flag_op decoding:
+--       FLAGOP_NONE -> keep Z, N, C
+--       FLAGOP_ZN   -> update Z, N from alu_flags; KEEP previous C (TA rule for NOT/AND/SHR)
+--       FLAGOP_ZNC  -> update Z, N, C from alu_flags
+--       FLAGOP_SETC -> set C <= '1'; keep Z, N
+--   * save_ccr is wired from EX1/EX2.wb_ctrl.is_int_vec (no separate save_ccr control bit).
+--   * Write order inside one cycle: restore, then EX1 flags (unless flush = '1'), then clr_flag.
 --   * Think: a younger instruction in EX1 and ClrFlag in EX2 in the same cycle (with DYN_PRED). Document what wins.
 -------------------------------------------------------------------------------
 library ieee;
@@ -17,14 +23,13 @@ entity ccr_unit is
   port (
     clk         : in  std_logic;  -- system clock (rising edge)
     rst         : in  std_logic;  -- synchronous reset, active high
-    flag_en     : in  flags_t;  -- ID/EX1 FlagEn
-    alu_flags   : in  flags_t;  -- from alu
-    setc        : in  std_logic;  -- ID/EX1 SETC
+    flag_op     : in  sel2_t;     -- ID/EX1.ctrl.ex1.flag_op (FLAGOP_*)
+    alu_flags   : in  flags_t;    -- from alu
     flush       : in  std_logic;  -- the EX1 instruction is flushed: no flag write
-    clr_flag    : in  flags_t;  -- from branch_unit: clear the tested flag
-    save_ccr    : in  std_logic;  -- EX1/EX2 SaveCCR (INT, HW-INT)
-    restore_ccr : in  std_logic;  -- EX1/EX2 RestoreCCR (RTI)
-    ccr         : out flags_t  -- current flags (to branch_unit)
+    clr_flag    : in  flags_t;    -- from branch_unit: clear the tested flag
+    save_ccr    : in  std_logic;  -- EX1/EX2.wb_ctrl.is_int_vec (INT, HW-INT)
+    restore_ccr : in  std_logic;  -- EX1/EX2.ex2_ctrl.restore_ccr (RTI)
+    ccr         : out flags_t     -- current flags (to branch_unit)
   );
 end entity ccr_unit;
 

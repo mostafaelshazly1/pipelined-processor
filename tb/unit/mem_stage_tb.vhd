@@ -4,7 +4,8 @@
 -- Status      : SKELETON - write the test cases
 -- Description : Unit testbench for mem_stage. Self-checking: every check prints PASS/FAIL, the summary is at the end.
 -- TODO        :
---   * PUSH (Data2), CALL (PC field), LDD (read only).
+--   * LDD (read only), PUSH/STD/CALL (write with store_data pass-through).
+--   * 1-cycle reset check: rst = 1 forces mem_op = 0 and mem_we = 0 even when mem_read/mem_write = 1.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -16,9 +17,9 @@ end entity mem_stage_tb;
 
 architecture sim of mem_stage_tb is
   constant CLK_PERIOD : time := 10 ns;
+  signal rst          : std_logic := '0';
   signal mem_ctrl     : mem_ctrl_t := MEM_NOP;
-  signal pc_field     : addr_t := (others => '0');
-  signal data2        : word_t := (others => '0');
+  signal store_data   : word_t := (others => '0');
   signal mem_addr     : addr_t := (others => '0');
   signal mem_op       : std_logic := '0';
   signal mem_we       : std_logic := '0';
@@ -29,9 +30,9 @@ begin
 
   dut : entity work.mem_stage
     port map (
+      rst          => rst,
       mem_ctrl     => mem_ctrl,
-      pc_field     => pc_field,
-      data2        => data2,
+      store_data   => store_data,
       mem_addr     => mem_addr,
       mem_op       => mem_op,
       mem_we       => mem_we,

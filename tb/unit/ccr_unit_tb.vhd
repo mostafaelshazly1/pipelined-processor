@@ -4,7 +4,7 @@
 -- Status      : SKELETON - write the test cases
 -- Description : Unit testbench for ccr_unit. Self-checking: every check prints PASS/FAIL, the summary is at the end.
 -- TODO        :
---   * FlagEn masks.
+--   * All 4 flag_op modes (NONE, ZN keeping previous C, ZNC, SETC).
 --   * Flush blocks the write.
 --   * Save then restore.
 --   * clr_flag.
@@ -21,9 +21,8 @@ architecture sim of ccr_unit_tb is
   constant CLK_PERIOD : time := 10 ns;
   signal clk         : std_logic := '0';
   signal rst         : std_logic := '0';
-  signal flag_en     : flags_t := (others => '0');
+  signal flag_op     : sel2_t := FLAGOP_NONE;
   signal alu_flags   : flags_t := (others => '0');
-  signal setc        : std_logic := '0';
   signal flush       : std_logic := '0';
   signal clr_flag    : flags_t := (others => '0');
   signal save_ccr    : std_logic := '0';
@@ -36,9 +35,8 @@ begin
     port map (
       clk         => clk,
       rst         => rst,
-      flag_en     => flag_en,
+      flag_op     => flag_op,
       alu_flags   => alu_flags,
-      setc        => setc,
       flush       => flush,
       clr_flag    => clr_flag,
       save_ccr    => save_ccr,
@@ -70,7 +68,7 @@ begin
     end procedure;
   begin
     rst <= '1';
-    wait for 2 * CLK_PERIOD;
+    wait for 1 * CLK_PERIOD;
     wait until falling_edge(clk);
     rst <= '0';
 

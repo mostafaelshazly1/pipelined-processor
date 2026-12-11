@@ -1,41 +1,44 @@
 # Pipeline, hazards and interrupts
 
-Source: the updated Phase 1 report and schematic (`docs/phase2/`). Open `docs/phase2/Pipeline_simulator.html` in a browser to step through any program cycle by cycle. **The simulator is the reference model**: when your VHDL disagrees with it, one of them is wrong, so find out which.
+Source: updated Phase 1 report and schematic (`docs/phase2/`), plus Phase 2 ALM/TA updates (`docs/phase2/DESIGN_CHANGES.md` #12–#19). Open `docs/phase2/Pipeline_simulator.html` in a browser to step through any program cycle by cycle. **The simulator is the reference model for cycle-by-cycle behavior**: when your VHDL disagrees with it, one of them is wrong, so find out which.
 
 ## Stages
 
 | Stage | Does | Units |
 |---|---|---|
-| IF | Reads memory at PC (q is the instruction next cycle), picks the next PC, injects HW-INT | `pc_unit`, `pc_control`, `int_reset_halt`, `bht`, `addr_sel`, `memory` |
-| ID | Decodes, reads registers, hazard checks, splits SWAP, sets Halt on HLT, JMP/CALL jump | `instr_sel`, `control_unit`, `register_file`, `hazard_unit` |
-| EX1 | Forwarding, ALU, IN.PORT, flags | `forwarding_unit`, `alu`, `ccr_unit` |
-| EX2 | Resolves JZ/JN/JC, SP ± 1, memory address, save/restore flags | `branch_unit`, `sp_unit`, `addr_calc` |
-| MEM | Memory read/write (has priority over fetch) | `mem_stage`, `memory` |
-| WB | Register write (from Result or q), OUT.PORT, LoadPC, vector read | `wb_stage` |
+| IF | Reads memory at PC (q is the instruction next cycle), picks the next PC (3:1 mux), injects HW-INT | `pc_unit`, `pc_control`, `int_reset_halt`, `bht`, `addr_sel`, `memory` |
+| ID | Decodes (14-bit header), reads registers, muxes `q[31:0]` into Data2 when `alu_src=1`, hazard checks, splits SWAP, sets Halt on HLT, JMP/CALL jump | `instr_sel`, `control_unit`, `register_file`, `hazard_unit` |
+| EX1 | Forwarding (suppresses `fwd_b` when `alu_src=1`), single-adder/single-shifter ALU (with IN.PORT folded in), flags, `pc_or_base` mux (`FwdA[11:0]` for LDD/STD else `pc_field`) | `forwarding_unit`, `alu`, `ccr_unit` |
+| EX2 | Resolves JZ/JN/JC, single-adder SP ± 1, memory address (muxed by `sp_op`), save/restore flags (`save_ccr = is_int_vec`), `StoreSel` mux into `EX2/MEM.Result` | `branch_unit`, `sp_unit`, `addr_calc` |
+| MEM | Memory read/write (has priority over fetch; suppressed during `rst = 1` for 1-cycle reset compliance) | `mem_stage`, `memory` |
+| WB | Register write (from Result or q via `MEM/WB.mtor`), OUT.PORT, LoadPC, vector read (using `MEM/WB.int_idx`) | `wb_stage` |
 
-## Pipeline registers
+## Pipeline registers (311 FFs total including 14-bit IR Hold)
+
+Data/address/register-index fields are **not** reset or flushed (only control/valid/pred/mtor FFs are), so Cyclone V packs FFs cleanly into ALMs.
 
 | Register | Bits | Fields |
 |---|---|---|
 | IF/ID | 14 | PC field 12 · Valid 1 · IntInj 1 (the instruction is the memory output q) |
-| ID/EX1 | 130 (131) | ctrl 28 · PC field 12 · Data1 32 · Data2 32 · Imm 17 · Rdst, Rs1, Rs2 9 (+ Pred) |
-| EX1/EX2 | 108 (109) | ctrl 17 · PC field 12 · Result 32 · Data2 32 · Imm[11:0] 12 · Rdst 3 (+ Pred) |
-| EX2/MEM | 99 | ctrl 8 · PC field 12 · Result 32 · Data2 32 · MemAddr 12 · Rdst 3 |
-| MEM/WB | 40 | ctrl 5 · Result 32 · Rdst 3 (load data is read from q in WB) |
+| IR Hold (`instr_sel`) | 14 | Word-1 header `q[31:18]` (opcode 5 · Rdst 3 · Rs1 3 · Rs2 3) |
+| ID/EX1 | 117 (118) | ctrl 20 · PC field 12 · Data1 32 · Data2 32 (RF Rs2 or 32-bit `q`) · Imm12 12 · Rdst, Rs1, Rs2 9 (+ Pred) |
+| EX1/EX2 | 71 (72) | ctrl 12 · pc_or_base 12 · Result 32 (holds store data for PUSH/STD via `ALU_PASSB`) · Imm12 12 · Rdst 3 (+ Pred) |
+| EX2/MEM | 54 | ctrl 6 · Result 32 (ALU result, store data, or zero-ext `pc_or_base` after EX2 `StoreSel`) · MemAddr 12 · Rdst 3 · int_idx 1 |
+| MEM/WB | 41 | wb_ctrl 4 · mtor 1 (from `EX2/MEM.mem_read`) · Result 32 · Rdst 3 · int_idx 1 (load data is read from q in WB) |
 
 PC field = PC + 1 (the address after word 2 for a 2-word instruction), or PC for an injected HW-INT.
 
 ## Data hazards
 
-- **Forwarding** into EX1 from EX1/EX2.Result, EX2/MEM.Result and the WB data (after the MtoR mux). The newest one wins. A source is used only if `reg_write = 1` and its Rdst matches.
-- **Register file:** a write in WB is seen by a read in the same cycle (bypass).
+- **Forwarding** into EX1 from `EX1/EX2.Result`, `EX2/MEM.Result` and the WB data (after the MtoR mux). The newest one wins. A source is used only if `reg_write = 1` and its Rdst matches. **R0..R7 are all writable** (do not exclude R0). When `alu_src = 1`, `fwd_b` is forced to `FWD_RF` so the 32-bit immediate in `ID/EX1.Data2` is never overwritten.
+- **Register file:** a write in WB is seen by a read in the same cycle (bypass). In Decode, `alu_src = 1` muxes `q[31:0]` into `ID/EX1.Data2` alongside the WB-bypass mux.
 - **Load-use (LDD, POP):** the data exists only in WB. That costs 2 stalls at distance 1 and 1 stall at distance 2. The check only counts registers the instruction really reads (`uses_rs1/2`).
-- **SWAP:** stays 2 cycles in Decode (SwapPhase). SWAP-A = MOV Rdst ← Rsrc. SWAP-B = MOV Rsrc ← old Rdst, which reads Rdst on port 2, uses the Rdst mux to pick the Rs1 field, and sets `swap_b = 1` so forwarding skips EX1/EX2. SWAP-A checks both registers for load-use. No interrupt can be injected between the two halves.
+- **SWAP:** stays 2 cycles in Decode (SwapPhase) — hardware solution (TA requirement). SWAP-A = MOV Rdst ← Rsrc. SWAP-B = MOV Rsrc ← old Rdst, which reads Rdst on port 2, uses the Rdst mux to pick the Rs1 field, and sets `swap_b = 1` so forwarding skips EX1/EX2. SWAP-A checks both registers for load-use. No interrupt can be injected between the two halves.
 
 ## Structural hazards
 
-- **One memory port:** a MEM-stage access takes the port, fetch waits 1 cycle (PC holds, IF/ID Valid ← 0).
-- **2-word instructions:** word 1 waits in IR Hold while word 2 is fetched (1 bubble, ImmWait flip-flop).
+- **One memory port (synchronous M10K, TA requirement):** a MEM-stage access takes the port, fetch waits 1 cycle (PC holds, IF/ID Valid ← 0).
+- **2-word instructions (TA requirement for extendibility):** word 1 (`[31:18]`) waits in the 14-bit IR Hold while word 2 is fetched (1 bubble, ImmWait flip-flop).
 - **One register write port:** SWAP takes two pipeline slots.
 
 ## Control hazards
@@ -51,15 +54,15 @@ PC field = PC + 1 (the address after word 2 for a 2-word instruction), or PC for
 
 A flushed instruction must not write flags. Mispredict clears ImmWait, UseHold and SwapPhase.
 
-PC priority: **Reset > LoadPC > Mispredict > JumpAny > hold > PC+1**. JumpAny = JumpID + IsJcc · ImmWait · PredT.
+PC priority: **Reset > LoadPC > Mispredict > JumpAny > hold > PC+1**. JumpAny = JumpID + IsJcc · ImmWait · PredT. Both LoadPC and JumpAny select `PCSRC_Q` (`q[11:0]`).
 
 ## Interrupts, reset, halt
 
-- **Reset:** everything cleared, SP = 4095. The memory reads M[0] (vector read), and the next cycle LoadPC puts it in PC.
-- **INTR.IN:** a rising-edge detector sets the INTR latch. The interrupt is injected at fetch as a HW-INT (IF/ID IntInj = 1, PC field = PC). Injection is blocked during JumpAny, Mispredict, LoadPC, a word-2 fetch, a Decode stall (including SWAP-A), StopFetch, or Halt.
-- HW-INT acts like a push: in EX2 SP−1 and save flags, in MEM store PC, in WB read M[1], then PC ← M[1].
+- **1-cycle Reset (TA requirement: cannot assume reset ≥ 2 cycles):** while `rst = 1`, `mem_stage` suppresses `mem_op` and `mem_we` (so a mid-run reset never writes RAM or blocks vector 0), `pc_control` drives `vec_read = 1` and sets `VecLoad <= 1`, `int_reset_halt` drives `VEC_RESET` (`addr = 0`), and `memory` latches `addr = 0` on that very clock edge. On the next cycle (`rst = 0`), `q = M[0]` and `VecLoad = 1` (`LoadPC`) puts `M[0]` into `PC`. Everything else clears (`SP = 4095`). Works for both 1-cycle and multi-cycle reset pulses.
+- **INTR.IN (no nested interrupts required):** a rising-edge detector sets the INTR latch. The interrupt is injected at fetch as a HW-INT (IF/ID IntInj = 1, PC field = PC). Injection is blocked during JumpAny, Mispredict, LoadPC, a word-2 fetch, a Decode stall (including SWAP-A), StopFetch, or Halt.
+- HW-INT acts like a push: in EX2 SP−1, save flags (`save_ccr = is_int_vec`), and `StoreSel` puts zero-extended `PC` into `EX2/MEM.Result`; in MEM store PC; in WB read M[1], then PC ← M[1].
 - **IntClr** = EX1/EX2.IsIntVec · HWIntInFlight clears the latch as the HW-INT leaves EX2. HWIntInFlight is cleared on a flush, so a flushed HW-INT is injected again. A new edge in the same cycle wins.
 - **HW-INT vs INT in WB:** both have `is_int_vec`. Delay IntClr by 2 flip-flops (EX2 → MEM → WB never stall) to know that the one in WB is the HW-INT.
-- **INT n:** pushes PC field, saves flags, then in WB reads M[2 + n] (index = Result[0]).
+- **INT n:** in EX1 `ALU_PASSB` puts `index` in `EX1/EX2.Result`; in EX2 `EX1/EX2.Result[0]` is latched into 1-bit `EX2/MEM.int_idx` (and `MEM/WB.int_idx`) while `StoreSel` pushes PC field; saves flags; then in WB reads `M[2 + int_idx]`.
 - **RTI:** pops PC, restores flags.
 - **HLT:** handled in Decode. The Halt flip-flop is set at once, PC freezes and NOPs are fed, and older instructions finish. Halt is cleared by reset, or by a mispredict if the HLT was on the wrong path.

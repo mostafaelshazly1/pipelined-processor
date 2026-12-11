@@ -4,7 +4,7 @@
 -- Status      : SKELETON - write the test cases
 -- Description : Unit testbench for branch_unit. Self-checking: every check prints PASS/FAIL, the summary is at the end.
 -- TODO        :
---   * All 3 conditions x flag 0/1 x pred 0/1.
+--   * All 4 jcc_op values (NONE, Z, N, C) x flag 0/1 x pred 0/1.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -16,11 +16,10 @@ end entity branch_unit_tb;
 
 architecture sim of branch_unit_tb is
   constant CLK_PERIOD : time := 10 ns;
-  signal is_jcc        : std_logic := '0';
-  signal cond          : sel2_t := (others => '0');
+  signal jcc_op        : sel2_t := JCC_NONE;
   signal pred          : std_logic := '0';
   signal flags         : flags_t := (others => '0');
-  signal pc_field      : addr_t := (others => '0');
+  signal pc_or_base    : addr_t := (others => '0');
   signal imm12         : addr_t := (others => '0');
   signal mispredict    : std_logic := '0';
   signal redir_target  : addr_t := (others => '0');
@@ -33,11 +32,10 @@ begin
 
   dut : entity work.branch_unit
     port map (
-      is_jcc        => is_jcc,
-      cond          => cond,
+      jcc_op        => jcc_op,
       pred          => pred,
       flags         => flags,
-      pc_field      => pc_field,
+      pc_or_base    => pc_or_base,
       imm12         => imm12,
       mispredict    => mispredict,
       redir_target  => redir_target,

@@ -9,7 +9,7 @@ A 32-bit RISC-like processor with a 6-stage pipeline (IF, ID, EX1, EX2, MEM, WB)
 | Phase 1 | Design, schematic, report | ✅ Submitted: [`docs/phase1/`](docs/phase1/) (with the TA's comments) |
 | Phase 2 | Updated design, VHDL, testbenches, assembler, Quartus | 🚧 In progress: [`docs/phase2/`](docs/phase2/) |
 
-> **New to the repo?** Read [`CONTRIBUTING.md`](CONTRIBUTING.md) (the rules) and [`docs/TEAM.md`](docs/TEAM.md) (who does what) first.
+> **New to the repo?** Read [`CONTRIBUTING.md`](CONTRIBUTING.md) (the rules), [`docs/TEAM.md`](docs/TEAM.md) (who does what), and [`docs/phase2/DESIGN_CHANGES.md`](docs/phase2/DESIGN_CHANGES.md) (**#12–#19**: latest ALM optimizations & TA compliance updates) first.
 
 ---
 
@@ -24,7 +24,7 @@ A 32-bit RISC-like processor with a 6-stage pipeline (IF, ID, EX1, EX2, MEM, WB)
 - **Register file with one write port.** SWAP runs as two MOVs (SWAP-A, SWAP-B). The `SwapB` signal blocks forwarding from EX1/EX2.
 - **HLT handled in Decode:** the Halt flip-flop is set at once. A mispredict clears it if the HLT was on the wrong path.
 - **Interrupts:** a non-maskable `INTR.IN` (rising edge) is injected at fetch as a HW-INT pseudo-instruction. `INT 0/1` and `RTI` are supported, and the flags are saved and restored.
-- **Area-aware:** 12-bit PC/SP, no IR in IF/ID, load data read straight from `q`, `Imm[16:0]` in ID/EX1, one adder and one shifter in the ALU.
+- **Area-aware (Cyclone V ALMs) & TA-compliant:** 12-bit PC/SP, 1-port synchronous M10K, mandatory 2-word format with 14-bit IR Hold (`[31:18]`), 1-cycle reset support, 20-bit control word (no redundant `addr_src`/`save_ccr`/`mtor`/`in_sel`), no `Data2` in `EX1/EX2` or `EX2/MEM`, `AluSrc` folded into Decode (`Imm12` in `ID/EX1`), single-adder/single-33b-logical-shifter ALU with `IN.PORT` folded in, and un-reset pipeline data registers (311 total pipeline + IR Hold FFs, down from 423).
 
 ## Repository layout
 

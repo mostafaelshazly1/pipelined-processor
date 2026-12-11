@@ -5,8 +5,8 @@
 -- Description : Unit testbench for pc_control. Self-checking: every check prints PASS/FAIL, the summary is at the end.
 -- TODO        :
 --   * Priority: raise two causes at once and check the higher one wins.
---   * Reset sequence: VecRead then LoadPC.
---   * jump_any only with imm_wait and pred_t for a Jcc.
+--   * 1-cycle reset sequence (TA rule): VecRead = 1 during rst, then LoadPC = 1 (PCSRC_Q) next cycle.
+--   * jump_any only with imm_wait and pred_t for a Jcc (drives PCSRC_Q).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

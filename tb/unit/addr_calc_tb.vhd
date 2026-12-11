@@ -4,7 +4,7 @@
 -- Status      : SKELETON - write the test cases
 -- Description : Unit testbench for addr_calc. Self-checking: every check prints PASS/FAIL, the summary is at the end.
 -- TODO        :
---   * Each addr_src value.
+--   * Each sp_op value: SPOP_KEEP (base + offset), SPOP_DEC (sp), SPOP_INC (sp_next).
 --   * Wrap-around at 4095 + 1.
 -------------------------------------------------------------------------------
 library ieee;
@@ -20,8 +20,8 @@ architecture sim of addr_calc_tb is
   signal base     : addr_t := (others => '0');
   signal offset   : addr_t := (others => '0');
   signal sp       : addr_t := (others => '0');
-  signal sp_plus1 : addr_t := (others => '0');
-  signal addr_src : sel2_t := (others => '0');
+  signal sp_next  : addr_t := (others => '0');
+  signal sp_op    : sel2_t := SPOP_KEEP;
   signal mem_addr : addr_t := (others => '0');
   signal sim_done : boolean := false;
 begin
@@ -31,8 +31,8 @@ begin
       base     => base,
       offset   => offset,
       sp       => sp,
-      sp_plus1 => sp_plus1,
-      addr_src => addr_src,
+      sp_next  => sp_next,
+      sp_op    => sp_op,
       mem_addr => mem_addr
     );
 

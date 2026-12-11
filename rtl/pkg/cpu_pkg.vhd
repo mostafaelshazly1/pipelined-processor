@@ -4,7 +4,7 @@
 --               6-stage pipelined Von Neumann processor (CMPS 301, Fall 2026).
 --               EVERY module uses this package. Change it only through a PR
 --               that the whole team reviews: a change here touches everyone.
--- Source      : updated Phase 1 report + schematic (docs/phase2/)
+-- Source      : updated Phase 1 report + schematic (docs/phase2/) + ALM/TA updates
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -18,29 +18,28 @@ package cpu_pkg is
   constant DATA_W   : integer := 32;   -- registers, ALU, memory word
   constant ADDR_W   : integer := 12;   -- PC, SP, memory address (4K words)
   constant REG_W    : integer := 3;    -- register index (R0..R7)
-  constant IMM_W    : integer := 17;   -- Imm kept in ID/EX1 (q[16:0])
   constant MEM_SIZE : integer := 4096;
 
-  subtype word_t   is std_logic_vector(DATA_W-1 downto 0);
-  subtype addr_t   is std_logic_vector(ADDR_W-1 downto 0);
-  subtype reg_t    is std_logic_vector(REG_W-1 downto 0);
-  subtype imm_t    is std_logic_vector(IMM_W-1 downto 0);
-  subtype opcode_t is std_logic_vector(4 downto 0);
-  subtype aluop_t  is std_logic_vector(3 downto 0);
-  subtype sel2_t   is std_logic_vector(1 downto 0);
-  subtype flags_t  is std_logic_vector(2 downto 0);   -- (FLAG_Z, FLAG_N, FLAG_C)
-  subtype bhtidx_t is std_logic_vector(3 downto 0);
+  subtype word_t      is std_logic_vector(DATA_W-1 downto 0);
+  subtype addr_t      is std_logic_vector(ADDR_W-1 downto 0);
+  subtype reg_t       is std_logic_vector(REG_W-1 downto 0);
+  subtype instr_hdr_t is std_logic_vector(31 downto 18);  -- word 1 used bits [31:18] (14 bits)
+  subtype opcode_t    is std_logic_vector(4 downto 0);
+  subtype aluop_t     is std_logic_vector(3 downto 0);
+  subtype sel2_t      is std_logic_vector(1 downto 0);
+  subtype flags_t     is std_logic_vector(2 downto 0);    -- (FLAG_Z, FLAG_N, FLAG_C)
+  subtype bhtidx_t    is std_logic_vector(3 downto 0);
 
-  type regs_t is array (0 to 7) of word_t;             -- register file storage
+  type regs_t is array (0 to 7) of word_t;                -- register file storage (R0..R7, all writable)
 
   constant FLAG_Z : integer := 0;
   constant FLAG_N : integer := 1;
   constant FLAG_C : integer := 2;
 
-  constant SP_RESET : addr_t := (others => '1');       -- 4095
+  constant SP_RESET : addr_t := (others => '1');          -- 4095
 
   -----------------------------------------------------------------------------
-  -- Instruction word fields (word 1)
+  -- Instruction word fields (word 1: [31:18] kept in IR Hold / InstrSel)
   -----------------------------------------------------------------------------
   --  [31:27] opcode | [26:24] Rdst | [23:21] Rs1 | [20:18] Rs2 | [17:0] unused
   constant OPC_HI  : integer := 31;  constant OPC_LO  : integer := 27;
@@ -49,7 +48,7 @@ package cpu_pkg is
   constant RS2_HI  : integer := 20;  constant RS2_LO  : integer := 18;
 
   -----------------------------------------------------------------------------
-  -- Opcodes (report section 1)
+  -- Opcodes (report section 1; 10110 and 10111 are unused)
   -----------------------------------------------------------------------------
   constant OP_NOP    : opcode_t := "00000";
   constant OP_HLT    : opcode_t := "00001";
@@ -82,40 +81,45 @@ package cpu_pkg is
   constant OP_RET    : opcode_t := "11110";
   constant OP_RTI    : opcode_t := "11111";
 
-  -- Words fed to Decode by the InstrSel mux
-  constant NOP_WORD   : word_t := (others => '0');
-  constant HWINT_WORD : word_t := OP_HWINT & std_logic_vector(to_unsigned(0, 27));   -- 5 + 27 bits
+  -- 14-bit headers [31:18] fed to Decode by the InstrSel mux
+  constant NOP_HDR   : instr_hdr_t := (others => '0');
+  constant HWINT_HDR : instr_hdr_t := OP_HWINT & "000000000";  -- 5 + 9 bits
 
   -----------------------------------------------------------------------------
   -- Encodings of multi-bit control fields
   -----------------------------------------------------------------------------
-  constant ALU_PASSA : aluop_t := "0000";
-  constant ALU_PASSB : aluop_t := "0001";
-  constant ALU_NOT   : aluop_t := "0010";
-  constant ALU_INC   : aluop_t := "0011";
-  constant ALU_ADD   : aluop_t := "0100";
-  constant ALU_SUB   : aluop_t := "0101";
-  constant ALU_AND   : aluop_t := "0110";
-  constant ALU_SHL   : aluop_t := "0111";
-  constant ALU_SHR   : aluop_t := "1000";
+  constant ALU_PASSA  : aluop_t := "0000";
+  constant ALU_PASSB  : aluop_t := "0001";
+  constant ALU_NOT    : aluop_t := "0010";
+  constant ALU_INC    : aluop_t := "0011";
+  constant ALU_ADD    : aluop_t := "0100";
+  constant ALU_SUB    : aluop_t := "0101";
+  constant ALU_AND    : aluop_t := "0110";
+  constant ALU_SHL    : aluop_t := "0111";
+  constant ALU_SHR    : aluop_t := "1000";
+  constant ALU_INPORT : aluop_t := "1001";  -- IN Rdst (replaces separate InSel mux)
 
-  constant COND_Z : sel2_t := "00";
-  constant COND_N : sel2_t := "01";
-  constant COND_C : sel2_t := "10";
+  -- CCR flag update mode (replaces 3-bit flag_en + 1-bit setc)
+  constant FLAGOP_NONE : sel2_t := "00";  -- no flag write
+  constant FLAGOP_ZN   : sel2_t := "01";  -- update Z, N; keep previous C (NOT, AND, SHR)
+  constant FLAGOP_ZNC  : sel2_t := "10";  -- update Z, N, C (INC, ADD, SUB, CMP, IADD, SHL)
+  constant FLAGOP_SETC : sel2_t := "11";  -- C <= 1; keep Z, N (SETC)
 
-  constant SPOP_KEEP : sel2_t := "00";
-  constant SPOP_INC  : sel2_t := "01";   -- POP, RET, RTI
-  constant SPOP_DEC  : sel2_t := "10";   -- PUSH, CALL, INT, HW-INT
+  -- Conditional branch mode (replaces 1-bit is_jcc + 2-bit cond)
+  constant JCC_NONE : sel2_t := "00";
+  constant JCC_Z    : sel2_t := "01";     -- JZ
+  constant JCC_N    : sel2_t := "10";     -- JN
+  constant JCC_C    : sel2_t := "11";     -- JC
 
-  constant ADDR_RS_OFF : sel2_t := "00"; -- LDD, STD
-  constant ADDR_SP     : sel2_t := "01"; -- push
-  constant ADDR_SP1    : sel2_t := "10"; -- pop
+  -- Stack / memory address mode (shared by sp_unit AND addr_calc; replaces addr_src)
+  constant SPOP_KEEP : sel2_t := "00";    -- keep SP; addr = base + offset (LDD, STD)
+  constant SPOP_DEC  : sel2_t := "01";    -- SP - 1;  addr = SP              (PUSH, CALL, INT, HW-INT)
+  constant SPOP_INC  : sel2_t := "10";    -- SP + 1;  addr = SP + 1          (POP, RET, RTI)
 
-  -- PC mux (PCSrc)
-  constant PCSRC_PC1   : sel2_t := "00";
-  constant PCSRC_JUMP  : sel2_t := "01";  -- JTarget = q[11:0]
+  -- PC mux (PCSrc): 3-to-1 since Jump and LoadPC both read q[11:0]
+  constant PCSRC_PC1   : sel2_t := "00";  -- PC + 1
+  constant PCSRC_Q     : sel2_t := "01";  -- q[11:0] (JMP/CALL, predicted-taken Jcc, or LoadPC)
   constant PCSRC_REDIR : sel2_t := "10";  -- RedirTarget (mispredict)
-  constant PCSRC_LOAD  : sel2_t := "11";  -- LoadPC: q[11:0]
 
   -- InstrSel mux (Decode input)
   constant ISEL_Q     : sel2_t := "00";
@@ -130,52 +134,50 @@ package cpu_pkg is
 
   -- Forwarding mux select (FwdA / FwdB)
   constant FWD_RF    : sel2_t := "00";
-  constant FWD_EXEX  : sel2_t := "01";   -- EX1/EX2.Result
-  constant FWD_EXMEM : sel2_t := "10";   -- EX2/MEM.Result
-  constant FWD_WB    : sel2_t := "11";   -- WB data (after MtoR mux)
+  constant FWD_EXEX  : sel2_t := "01";    -- EX1/EX2.Result
+  constant FWD_EXMEM : sel2_t := "10";    -- EX2/MEM.Result
+  constant FWD_WB    : sel2_t := "11";    -- WB data (after MtoR mux)
 
   -- Vector select
-  constant VEC_RESET : sel2_t := "00";   -- M[0]
-  constant VEC_HW    : sel2_t := "01";   -- M[1]
-  constant VEC_INT   : sel2_t := "10";   -- M[2 + index]
+  constant VEC_RESET : sel2_t := "00";    -- M[0]
+  constant VEC_HW    : sel2_t := "01";    -- M[1]
+  constant VEC_INT   : sel2_t := "10";    -- M[2 + index]
 
   -----------------------------------------------------------------------------
-  -- Control word: 28 bits = EX1 11 + EX2 9 + MEM 3 + WB 5
+  -- Control word: 20 bits = EX1 8 + EX2 6 + MEM 2 + WB 4
   -- Each stage register keeps only the fields that are still needed.
+  -- Derived signals (no stored duplicate bits):
+  --   * EX2 addr_calc uses ex2.sp_op directly (no addr_src)
+  --   * EX2 ccr_unit.save_ccr uses wb.is_int_vec (no save_ccr)
+  --   * MEM/WB.mtor is latched from EX2/MEM.mem.mem_read (no mtor before WB)
   -----------------------------------------------------------------------------
-  type ex1_ctrl_t is record          -- 11 bits
-    alu_op  : aluop_t;               -- 4
-    alu_src : std_logic;             -- 0 register, 1 Imm
-    in_sel  : std_logic;             -- 0 ALU, 1 IN.PORT
-    flag_en : flags_t;               -- write enable for Z, N, C
-    setc    : std_logic;
-    swap_b  : std_logic;             -- SWAP-B: no forwarding from EX1/EX2
+  type ex1_ctrl_t is record          -- 8 bits
+    alu_op  : aluop_t;               -- 4 (includes ALU_INPORT)
+    alu_src : std_logic;             -- 1: Decode loads q into ID/EX1.Data2; EX1 suppresses fwd_b
+    flag_op : sel2_t;                -- 2: FLAGOP_NONE / ZN / ZNC / SETC
+    swap_b  : std_logic;             -- 1: SWAP-B skips forwarding from EX1/EX2
   end record;
 
-  type ex2_ctrl_t is record          -- 9 bits
-    is_jcc      : std_logic;
-    cond        : sel2_t;
-    sp_op       : sel2_t;
-    addr_src    : sel2_t;
-    save_ccr    : std_logic;
-    restore_ccr : std_logic;
+  type ex2_ctrl_t is record          -- 6 bits
+    jcc_op      : sel2_t;            -- 2: JCC_NONE / Z / N / C
+    sp_op       : sel2_t;            -- 2: SPOP_KEEP / DEC / INC (also drives addr_calc)
+    store_sel   : std_logic;         -- 1: EX2 mux -> EX2/MEM.Result: 0 Result, 1 zext(pc_or_base)
+    restore_ccr : std_logic;         -- 1: RTI
   end record;
 
-  type mem_ctrl_t is record          -- 3 bits
-    mem_read  : std_logic;
-    mem_write : std_logic;
-    store_sel : std_logic;           -- 0 Data2, 1 PC field
+  type mem_ctrl_t is record          -- 2 bits
+    mem_read  : std_logic;           -- 1 (also feeds MEM/WB.mtor)
+    mem_write : std_logic;           -- 1
   end record;
 
-  type wb_ctrl_t is record           -- 5 bits
-    reg_write   : std_logic;
-    mtor        : std_logic;         -- 0 Result, 1 memory q
-    out_en      : std_logic;
-    is_ret_load : std_logic;         -- RET, RTI: PC <- q
-    is_int_vec  : std_logic;         -- INT, HW-INT: vector read
+  type wb_ctrl_t is record           -- 4 bits
+    reg_write   : std_logic;         -- 1: write Rdst (one write port)
+    out_en      : std_logic;         -- 1: OUT.PORT <= Result
+    is_ret_load : std_logic;         -- 1: RET, RTI: PC <= q
+    is_int_vec  : std_logic;         -- 1: INT, HW-INT: SaveCCR in EX2, VecRead in WB
   end record;
 
-  type ctrl_t is record              -- 28 bits, goes into ID/EX1
+  type ctrl_t is record              -- 20 bits, goes into ID/EX1
     ex1 : ex1_ctrl_t;
     ex2 : ex2_ctrl_t;
     mem : mem_ctrl_t;
@@ -194,32 +196,14 @@ package cpu_pkg is
     is_swap    : std_logic;          -- SWAP: stays 2 cycles in Decode
   end record;
 
-  constant EX1_NOP : ex1_ctrl_t := (alu_op => ALU_PASSA, alu_src => '0', in_sel => '0',
-                                    flag_en => "000", setc => '0', swap_b => '0');
-  constant EX2_NOP : ex2_ctrl_t := (is_jcc => '0', cond => "00", sp_op => SPOP_KEEP,
-                                    addr_src => "00", save_ccr => '0', restore_ccr => '0');
-  constant MEM_NOP : mem_ctrl_t := (mem_read => '0', mem_write => '0', store_sel => '0');
-  constant WB_NOP  : wb_ctrl_t  := (reg_write => '0', mtor => '0', out_en => '0',
+  constant EX1_NOP : ex1_ctrl_t := (alu_op => ALU_PASSA, alu_src => '0',
+                                    flag_op => FLAGOP_NONE, swap_b => '0');
+  constant EX2_NOP : ex2_ctrl_t := (jcc_op => JCC_NONE, sp_op => SPOP_KEEP,
+                                    store_sel => '0', restore_ccr => '0');
+  constant MEM_NOP : mem_ctrl_t := (mem_read => '0', mem_write => '0');
+  constant WB_NOP  : wb_ctrl_t  := (reg_write => '0', out_en => '0',
                                     is_ret_load => '0', is_int_vec => '0');
   constant CTRL_NOP : ctrl_t    := (ex1 => EX1_NOP, ex2 => EX2_NOP, mem => MEM_NOP, wb => WB_NOP);
   constant ID_CTRL_NOP : id_ctrl_t := (others => '0');
 
-  -----------------------------------------------------------------------------
-  -- Helpers
-  -----------------------------------------------------------------------------
-  -- Rebuild the 32-bit immediate from Imm[16:0]: bits 31:17 copy bit 16.
-  function ext17(imm : imm_t) return word_t;
-
 end package cpu_pkg;
-
-package body cpu_pkg is
-
-  function ext17(imm : imm_t) return word_t is
-    variable r : word_t;
-  begin
-    r(IMM_W-1 downto 0)      := imm;
-    r(DATA_W-1 downto IMM_W) := (others => imm(IMM_W-1));
-    return r;
-  end function;
-
-end package body cpu_pkg;

@@ -2,9 +2,9 @@
 -- File        : id_ex1_reg_tb.vhd
 -- Owner       : Mostafa Elshazly (B) - Decode (docs/TEAM.md)
 -- Status      : SKELETON - write the test cases
--- Description : Unit testbench for id_ex1_reg. Self-checking: every check prints PASS/FAIL, the summary is at the end.
+-- Description : Unit testbench for id_ex1_reg (117/118 bits). Self-checking.
 -- TODO        :
---   * Load and flush.
+--   * Load and flush (flush/rst clears ctrl and pred; data fields need not reset).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -24,7 +24,7 @@ architecture sim of id_ex1_reg_tb is
   signal pc_field_in : addr_t := (others => '0');
   signal data1_in    : word_t := (others => '0');
   signal data2_in    : word_t := (others => '0');
-  signal imm_in      : imm_t := (others => '0');
+  signal imm12_in    : addr_t := (others => '0');
   signal rdst_in     : reg_t := (others => '0');
   signal rs1_in      : reg_t := (others => '0');
   signal rs2_in      : reg_t := (others => '0');
@@ -33,7 +33,7 @@ architecture sim of id_ex1_reg_tb is
   signal pc_field    : addr_t := (others => '0');
   signal data1       : word_t := (others => '0');
   signal data2       : word_t := (others => '0');
-  signal imm         : imm_t := (others => '0');
+  signal imm12       : addr_t := (others => '0');
   signal rdst        : reg_t := (others => '0');
   signal rs1         : reg_t := (others => '0');
   signal rs2         : reg_t := (others => '0');
@@ -50,7 +50,7 @@ begin
       pc_field_in => pc_field_in,
       data1_in    => data1_in,
       data2_in    => data2_in,
-      imm_in      => imm_in,
+      imm12_in    => imm12_in,
       rdst_in     => rdst_in,
       rs1_in      => rs1_in,
       rs2_in      => rs2_in,
@@ -59,7 +59,7 @@ begin
       pc_field    => pc_field,
       data1       => data1,
       data2       => data2,
-      imm         => imm,
+      imm12       => imm12,
       rdst        => rdst,
       rs1         => rs1,
       rs2         => rs2
@@ -89,7 +89,7 @@ begin
     end procedure;
   begin
     rst <= '1';
-    wait for 2 * CLK_PERIOD;
+    wait for 1 * CLK_PERIOD;
     wait until falling_edge(clk);
     rst <= '0';
 
