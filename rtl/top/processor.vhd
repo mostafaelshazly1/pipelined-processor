@@ -3,13 +3,23 @@
 -- Owner       : Mahmoud Aboelelaa (D) - MEM/WB, integration & tools (docs/TEAM.md)
 --               Every member wires in their own units (see docs/TEAM.md, Integration).
 -- Status      : SKELETON - integrate the units
--- Description : Top level of the 6-stage pipelined processor (Phase 1 schematic).
+-- Description : Top level of the 6-stage pipelined processor (Phase 2 ALM/TA-optimized).
 --               Instantiates every unit and the five pipeline registers.
 --               Glue logic that is only a mux lives here:
 --                 - PC-field mux (PC+1, or PC when IntInj)
 --                 - bubble mux (ctrl or CTRL_NOP)
 --                 - Rdst mux (Rdst, or Rs1 for SWAP-B)
---                 - forwarding muxes A/B, AluSrc mux (with ext17), InSel mux
+--                 - Decode Data2 / Imm mux (q[31:0] when ctrl.ex1.alu_src = '1', else RF data2)
+--                 - EX1 forwarding muxes A/B (AluSrc and InSel muxes are eliminated: folded into ID & ALU)
+--                 - EX1 pc_or_base mux: FwdA[11:0] when (mem_read or mem_write) and sp_op = SPOP_KEEP (LDD/STD),
+--                   else ID/EX1.pc_field
+--                 - EX2 StoreSel mux -> EX2/MEM.result_in: zero-extended pc_or_base when store_sel = '1',
+--                   else EX1/EX2.result (only low 12 bits muxed; upper 20 bits zeroed when store_sel = '1')
+--                 - Direct control taps (no stored duplicate bits):
+--                     u_ccr.save_ccr     <= exex_wb_ctrl.is_int_vec
+--                     u_memwb.mtor_in    <= exmem_mem_ctrl.mem_read
+--                     u_ex2mem.int_idx_in <= exex_result(0)
+--                 - Static ranking build: tie id_ex1.pred_in => '0' when DYN_PRED = false
 --
 -- REQUIRED INSTANCE NAMES (the do files and wave.do use them):
 --   u_memory  : memory           (array signal "ram")
@@ -30,7 +40,7 @@
 --   3. + EX1 (forwarding, ALU, CCR) + EX1/EX2
 --   4. + EX2 (branch unit, SP, address) + EX2/MEM
 --   5. + MEM + MEM/WB + WB  -> run programs/basic.asm
---   6. Interrupts, then DYN_PRED = true
+--   6. Interrupts, 1-cycle reset test, then DYN_PRED = true
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -43,7 +53,7 @@ entity processor is
   );
   port (
     clk      : in  std_logic;
-    rst      : in  std_logic;     -- RESET.IN
+    rst      : in  std_logic;     -- RESET.IN (may last only 1 cycle)
     intr_in  : in  std_logic;     -- INTR.IN
     in_port  : in  word_t;        -- IN.PORT
     out_port : out word_t         -- OUT.PORT

@@ -2,10 +2,10 @@
 -- File        : instr_sel_tb.vhd
 -- Owner       : Mostafa Elshazly (B) - Decode (docs/TEAM.md)
 -- Status      : SKELETON - write the test cases
--- Description : Unit testbench for instr_sel. Self-checking: every check prints PASS/FAIL, the summary is at the end.
+-- Description : Unit testbench for instr_sel (14-bit IR Hold + InstrSel mux). Self-checking.
 -- TODO        :
---   * Each isel value.
---   * hold_en = 0 keeps the old IR Hold while q changes.
+--   * Each isel value (ISEL_Q, ISEL_NOP, ISEL_HWINT, ISEL_HOLD).
+--   * hold_en = 0 keeps the old 14-bit IR Hold while q_hdr changes.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -17,23 +17,21 @@ end entity instr_sel_tb;
 
 architecture sim of instr_sel_tb is
   constant CLK_PERIOD : time := 10 ns;
-  signal clk     : std_logic := '0';
-  signal rst     : std_logic := '0';
-  signal q       : word_t := (others => '0');
-  signal hold_en : std_logic := '0';
-  signal isel    : sel2_t := (others => '0');
-  signal instr   : word_t := (others => '0');
-  signal sim_done : boolean := false;
+  signal clk       : std_logic := '0';
+  signal q_hdr     : instr_hdr_t := (others => '0');
+  signal hold_en   : std_logic := '0';
+  signal isel      : sel2_t := (others => '0');
+  signal instr_hdr : instr_hdr_t := (others => '0');
+  signal sim_done  : boolean := false;
 begin
 
   dut : entity work.instr_sel
     port map (
-      clk     => clk,
-      rst     => rst,
-      q       => q,
-      hold_en => hold_en,
-      isel    => isel,
-      instr   => instr
+      clk       => clk,
+      q_hdr     => q_hdr,
+      hold_en   => hold_en,
+      isel      => isel,
+      instr_hdr => instr_hdr
     );
 
   clk_gen : process
@@ -59,10 +57,7 @@ begin
       end if;
     end procedure;
   begin
-    rst <= '1';
-    wait for 2 * CLK_PERIOD;
     wait until falling_edge(clk);
-    rst <= '0';
 
     ---------------------------------------------------------------------------
     -- TODO: test cases. Pattern:

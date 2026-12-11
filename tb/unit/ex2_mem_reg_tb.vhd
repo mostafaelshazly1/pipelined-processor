@@ -2,9 +2,9 @@
 -- File        : ex2_mem_reg_tb.vhd
 -- Owner       : Youssif Ahmed (C) - Execute 1 & 2 (docs/TEAM.md)
 -- Status      : SKELETON - write the test cases
--- Description : Unit testbench for ex2_mem_reg. Self-checking: every check prints PASS/FAIL, the summary is at the end.
+-- Description : Unit testbench for ex2_mem_reg (54 bits). Self-checking.
 -- TODO        :
---   * Load and reset.
+--   * Load and reset (reset clears mem_ctrl and wb_ctrl; data fields need not reset).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -20,18 +20,16 @@ architecture sim of ex2_mem_reg_tb is
   signal rst         : std_logic := '0';
   signal mem_ctrl_in : mem_ctrl_t := MEM_NOP;
   signal wb_ctrl_in  : wb_ctrl_t := WB_NOP;
-  signal pc_field_in : addr_t := (others => '0');
   signal result_in   : word_t := (others => '0');
-  signal data2_in    : word_t := (others => '0');
   signal mem_addr_in : addr_t := (others => '0');
   signal rdst_in     : reg_t := (others => '0');
+  signal int_idx_in  : std_logic := '0';
   signal mem_ctrl    : mem_ctrl_t := MEM_NOP;
   signal wb_ctrl     : wb_ctrl_t := WB_NOP;
-  signal pc_field    : addr_t := (others => '0');
   signal result      : word_t := (others => '0');
-  signal data2       : word_t := (others => '0');
   signal mem_addr    : addr_t := (others => '0');
   signal rdst        : reg_t := (others => '0');
+  signal int_idx     : std_logic := '0';
   signal sim_done : boolean := false;
 begin
 
@@ -41,18 +39,16 @@ begin
       rst         => rst,
       mem_ctrl_in => mem_ctrl_in,
       wb_ctrl_in  => wb_ctrl_in,
-      pc_field_in => pc_field_in,
       result_in   => result_in,
-      data2_in    => data2_in,
       mem_addr_in => mem_addr_in,
       rdst_in     => rdst_in,
+      int_idx_in  => int_idx_in,
       mem_ctrl    => mem_ctrl,
       wb_ctrl     => wb_ctrl,
-      pc_field    => pc_field,
       result      => result,
-      data2       => data2,
       mem_addr    => mem_addr,
-      rdst        => rdst
+      rdst        => rdst,
+      int_idx     => int_idx
     );
 
   clk_gen : process
@@ -79,7 +75,7 @@ begin
     end procedure;
   begin
     rst <= '1';
-    wait for 2 * CLK_PERIOD;
+    wait for 1 * CLK_PERIOD;
     wait until falling_edge(clk);
     rst <= '0';
 

@@ -20,12 +20,12 @@ The design we implement in VHDL. It is the Phase 1 design updated after the TA's
 
 | # | TA comment | What we changed |
 |---|---|---|
-| 1 | Details of SP | New report section 1.2 and more detail on the schematic. SP is 12 bits and resets to 4095. It is read and written only in EX2, so it is never flushed and has no hazard. SPOp is 00 keep, 01 SP+1 (POP, RET, RTI), 10 SP−1 (PUSH, CALL, INT, HW-INT), and SPWrite = SPOp ≠ 00. The address is SP for a push and SP+1 for a pop. |
+| 1 | Details of SP | New report section 1.2 and more detail on the schematic. SP is 12 bits and resets to 4095. It is read and written only in EX2, so it is never flushed and has no hazard. SPOp is 00 keep (`Rs+Off`), 01 SP−1 (PUSH, CALL, INT, HW-INT; addr SP), 10 SP+1 (POP, RET, RTI; addr SP+1), and SPWrite = SPOp ≠ 00. One 12-bit add/sub computes `sp_next`, which also drives the pop address. |
 | 2 | Optimization of HLT | HLT is handled in Decode. The Halt flip-flop is set at once, PC freezes and NOPs are fed, while older instructions finish. HLT no longer travels to WB, so the IsHLT bit is removed from every pipeline register. A mispredict clears Halt in case the HLT was on the wrong path. |
 | 3 | One register-file write port | The second write port is removed, together with everything that fed it: the Rsrcidx field, Data2 in MEM/WB, and RegWrite2. SWAP stays in Decode for two cycles (new SwapPhase flip-flop): SWAP-A = MOV Rdst ← Rsrc, then SWAP-B = MOV Rsrc ← old Rdst. A new Rdst mux picks the Rs1 field for SWAP-B. The old SWAP stall is gone. |
 | 4 | Signal to the Forwarding Unit for SWAP | New control bit **SwapB** (EX1 field), drawn as its own wire into the Forwarding Unit. When SwapB = 1 the unit skips EX1/EX2, because that stage holds SWAP-A's new value and SWAP-B needs the old one. EX2/MEM and MEM/WB are still used. |
 
-Other changes we made at the same time (ALU area, Imm width, interrupt clear, pipeline register sizes) are listed in [`DESIGN_CHANGES.md`](DESIGN_CHANGES.md).
+Other changes we made for Cyclone V ALM optimization and TA Q&A compliance (1-cycle reset, 20-bit control word, 14-bit IR Hold, removing EX1/EX2 & EX2/MEM Data2, folding AluSrc & IN.PORT, ALU/SP area) are listed in [`DESIGN_CHANGES.md`](DESIGN_CHANGES.md) (#12–#19). **Reminder:** update `Schematic.drawio` / `Schematic.drawio.svg` and `Phase1_Report.docx` to match changes #12–#19 before Phase 2 submission.
 
 ## Phase 2 deliverables (spec checklist)
 

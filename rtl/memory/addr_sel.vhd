@@ -6,6 +6,8 @@
 -- TODO        :
 --   * sel = ASEL_MEM if mem_op, else ASEL_VEC if vec_read, else ASEL_PC.
 --   * addr = matching input. Pure combinational.
+--   * Note (1-cycle reset): mem_stage forces mem_op = 0 during rst = 1, while pc_control drives vec_read = 1
+--     and int_reset_halt drives VEC_RESET (vec_addr = 0), so addr = 0 on the very first reset clock edge.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -14,13 +16,13 @@ use work.cpu_pkg.all;
 
 entity addr_sel is
   port (
-    mem_op   : in  std_logic;  -- MemRead or MemWrite of EX2/MEM
-    vec_read : in  std_logic;  -- from pc_control
-    pc_addr  : in  addr_t;  -- PC register
-    vec_addr : in  addr_t;  -- from vector_addr
-    mem_addr : in  addr_t;  -- EX2/MEM.MemAddr
-    addr     : out addr_t;  -- to memory
-    sel      : out sel2_t  -- AddrSel: ASEL_PC / ASEL_VEC / ASEL_MEM
+    mem_op   : in  std_logic;  -- MemRead or MemWrite of EX2/MEM (0 during rst)
+    vec_read : in  std_logic;  -- from pc_control (1 during rst)
+    pc_addr  : in  addr_t;     -- PC register
+    vec_addr : in  addr_t;     -- from vector_addr
+    mem_addr : in  addr_t;     -- EX2/MEM.MemAddr
+    addr     : out addr_t;     -- to memory
+    sel      : out sel2_t      -- AddrSel: ASEL_PC / ASEL_VEC / ASEL_MEM
   );
 end entity addr_sel;
 

@@ -16,7 +16,8 @@ entity processor_tb is
   generic (
     DYN_PRED   : boolean := false;
     IN_VALUE   : integer := 16#1234#;  -- value on IN.PORT
-    INTR_CYCLE : integer := -1         -- cycle to pulse INTR.IN (-1 = never)
+    INTR_CYCLE : integer := -1;        -- cycle to pulse INTR.IN (-1 = never)
+    RST_CYCLES : integer := 1          -- reset pulse length (TA rule: must work for 1 cycle)
   );
 end entity processor_tb;
 
@@ -49,7 +50,7 @@ begin
   stim : process
   begin
     rst <= '1';
-    wait for 3 * CLK_PERIOD;
+    wait for RST_CYCLES * CLK_PERIOD;
     wait until falling_edge(clk);
     rst <= '0';
     if INTR_CYCLE >= 0 then

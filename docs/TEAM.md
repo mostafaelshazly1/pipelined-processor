@@ -21,50 +21,50 @@ The split follows the pipeline: each member owns one area end to end (RTL + unit
 |---|---|
 | `rtl/memory/memory.vhd` | 4K × 32 M10K, one port, synchronous read |
 | `rtl/memory/addr_sel.vhd` | MEM stage > vector read > fetch |
-| `rtl/fetch/pc_unit.vhd` | PC register, PC mux, +1 |
-| `rtl/fetch/pc_control.vhd` | PC priority, VecRead/LoadPC, JumpAny, IF/ID Valid |
+| `rtl/fetch/pc_unit.vhd` | PC register, 3-to-1 PC mux (`PCSRC_PC1/Q/REDIR`), +1 |
+| `rtl/fetch/pc_control.vhd` | PC priority, 1-cycle reset VecRead/LoadPC, JumpAny, IF/ID Valid |
 | `rtl/fetch/vector_addr.vhd` | reset 0, HW 1, INT 2+idx |
 | `rtl/fetch/int_reset_halt.vhd` | INTR edge detector, INTR latch, HWIntInFlight, Halt FF |
 | `rtl/fetch/bht.vhd` | **bonus**: 2-bit predictor, `DYN_PRED` generic |
 | `rtl/pipeline_regs/if_id_reg.vhd` | IF/ID (14 bits) |
 
-**Watch out for:** the reset sequence (VecRead M[0] → LoadPC), and that the interrupt is never injected in a blocked cycle. The memory **must** infer M10K, or the design is not ranked.
+**Watch out for:** the **1-cycle reset** sequence (TA rule: reset may last only 1 cycle — `vec_read = 1` with `VEC_RESET` during `rst`, `VecLoad <= 1` on that edge, `LoadPC` next cycle), and that the interrupt is never injected in a blocked cycle. The memory **must** be 1-port synchronous M10K, or the design is not ranked. Do not reset `IF/ID.pc_field`.
 
 ## B · Mostafa Elshazly: Decode
 
 | File | What |
 |---|---|
-| `rtl/decode/control_unit.vhd` | opcode → 28-bit control word, SWAP-A / SWAP-B |
-| `rtl/decode/register_file.vhd` | R0–R7, 2 read ports, **1 write port**, write-then-read bypass |
+| `rtl/decode/control_unit.vhd` | opcode → 20-bit control word (`flag_op`, `jcc_op`, `sp_op`, `ALU_INPORT`, `PUSH/STD`=`PASSB`, `'-'` on unused), SWAP-A / SWAP-B |
+| `rtl/decode/register_file.vhd` | R0–R7 (all writable), 2 read ports, **1 write port**, write-then-read bypass |
 | `rtl/decode/hazard_unit.vhd` | load-use, ImmWait, UseHold, SwapPhase, InstrSel, HoldEn, Bubble |
-| `rtl/decode/instr_sel.vhd` | IR Hold + InstrSel mux |
-| `rtl/pipeline_regs/id_ex1_reg.vhd` | ID/EX1 (130 bits) |
+| `rtl/decode/instr_sel.vhd` | 14-bit IR Hold (`[31:18]`, un-reset) + InstrSel mux |
+| `rtl/pipeline_regs/id_ex1_reg.vhd` | ID/EX1 (117 bits, 118 with Pred; `imm12` 12-bit, data un-reset) |
 
-**Watch out for:** InstrSel must come from flip-flops only (no combinational loop), and there is no hazard check in the ImmWait or SWAP-B cycle. Write `docs/CONTROL_SIGNALS.md` into the control unit exactly.
+**Watch out for:** InstrSel must come from flip-flops only (no combinational loop), and there is no hazard check in the ImmWait or SWAP-B cycle. Write `docs/CONTROL_SIGNALS.md` into the control unit exactly (20-bit `ctrl_t`, `'-'` on `10110`/`10111`). `ID/EX1.Data2` receives full 32-bit `q` when `alu_src = 1` (muxed in top).
 
 ## C · Youssif Ahmed: Execute 1 and Execute 2
 
 | File | What |
 |---|---|
-| `rtl/execute/alu.vhd` | 9 ops, flags; **one adder, one shifter** |
-| `rtl/execute/forwarding_unit.vhd` | newest-wins, SwapB skips EX1/EX2 |
-| `rtl/execute/ccr_unit.vhd` | CCR update, CCR, Saved CCR |
-| `rtl/execute/branch_unit.vhd` | Actual, Mispredict, RedirTarget, ClrFlag, BHT update |
-| `rtl/execute/sp_unit.vhd` | SP (12-bit, reset 4095), ±1 |
-| `rtl/execute/addr_calc.vhd` | Rs + Offset, AddrSrc mux |
-| `rtl/pipeline_regs/ex1_ex2_reg.vhd` | EX1/EX2 (108 bits) |
-| `rtl/pipeline_regs/ex2_mem_reg.vhd` | EX2/MEM (99 bits) |
+| `rtl/execute/alu.vhd` | 10 ops (incl. `ALU_INPORT`), flags; **one adder (`PASSA/PASSB/NOT/INC/ADD/SUB`), one 33-bit logical left shifter (`bit 32 = SHL C`, `SHR = rev(SHL(rev))`), 4:1 final mux** |
+| `rtl/execute/forwarding_unit.vhd` | newest-wins (R0 writable), `SwapB` skips EX1/EX2, `alu_src=1` forces `fwd_b = FWD_RF` |
+| `rtl/execute/ccr_unit.vhd` | `flag_op` (2-bit), CCR, Saved CCR (`save_ccr = is_int_vec`) |
+| `rtl/execute/branch_unit.vhd` | `jcc_op` (2-bit), `pc_or_base`, Mispredict, RedirTarget, ClrFlag, BHT update |
+| `rtl/execute/sp_unit.vhd` | SP (12-bit, reset 4095), **one** 12-bit add/sub (`sp_next` doubles as `SP+1`) |
+| `rtl/execute/addr_calc.vhd` | `pc_or_base` + Offset, mux controlled directly by `sp_op` |
+| `rtl/pipeline_regs/ex1_ex2_reg.vhd` | EX1/EX2 (71 bits, 72 with Pred; no Data2; `pc_or_base`) |
+| `rtl/pipeline_regs/ex2_mem_reg.vhd` | EX2/MEM (54 bits; no Data2/PC; 1-bit `int_idx`) |
 
-**Watch out for:** a flushed instruction in EX1 must not write the flags, and the carry definition for SUB/CMP (write it in `docs/ISA.md`). The ALU is the biggest area item, so keep it to one adder.
+**Watch out for:** a flushed instruction in EX1 must not write flags, `NOT`/`AND`/`SHR` keep previous Carry, `SHL`/`SHR` are logical shifts, and SUB/CMP carry is borrow (`a < b` unsigned). Do NOT reset pipeline data/address fields.
 
 ## D · Mahmoud Aboelelaa: MEM/WB, integration, tools
 
 | File | What |
 |---|---|
-| `rtl/mem_wb/mem_stage.vhd` | StoreSel mux, memory request |
-| `rtl/mem_wb/wb_stage.vhd` | MtoR mux, OUT.PORT register |
-| `rtl/pipeline_regs/mem_wb_reg.vhd` | MEM/WB (40 bits) |
-| `rtl/top/processor.vhd` | **integration lead**: wires all units, glue muxes |
+| `rtl/mem_wb/mem_stage.vhd` | memory request (`rst=1` suppresses `mem_op`/`mem_we` for 1-cycle reset), `store_data` pass-through (`StoreSel` is in EX2) |
+| `rtl/mem_wb/wb_stage.vhd` | MtoR mux (`mtor` from `MEM/WB`), `int_idx_in`, OUT.PORT register |
+| `rtl/pipeline_regs/mem_wb_reg.vhd` | MEM/WB (41 bits: `wb_ctrl` 4 + `mtor` 1 + `result` 32 + `rdst` 3 + `int_idx` 1) |
+| `rtl/top/processor.vhd` | **integration lead**: wires all units, Decode `alu_src` mux, EX1 `pc_or_base` mux, EX2 `StoreSel` mux |
 | `tb/system/processor_tb.vhd`, `sim/system/*` | system test, demo waveform |
 | `assembler/assembler.py` | .asm → .mem + .mif |
 | `programs/*.asm` | our own test programs |

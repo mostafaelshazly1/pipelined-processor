@@ -4,9 +4,9 @@
 -- Status      : SKELETON - write the test cases
 -- Description : Unit testbench for pc_unit. Self-checking: every check prints PASS/FAIL, the summary is at the end.
 -- TODO        :
---   * Each pc_src value loads the right input.
+--   * Each pc_src value (PCSRC_PC1, PCSRC_Q, PCSRC_REDIR) loads the right input.
 --   * pc_write = 0 holds the value.
---   * Reset gives 0.
+--   * 1-cycle reset gives 0.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -22,9 +22,8 @@ architecture sim of pc_unit_tb is
   signal rst          : std_logic := '0';
   signal pc_write     : std_logic := '0';
   signal pc_src       : sel2_t := (others => '0');
-  signal jtarget      : addr_t := (others => '0');
+  signal q_target     : addr_t := (others => '0');
   signal redir_target : addr_t := (others => '0');
-  signal load_value   : addr_t := (others => '0');
   signal pc           : addr_t := (others => '0');
   signal pc_plus1     : addr_t := (others => '0');
   signal sim_done : boolean := false;
@@ -36,9 +35,8 @@ begin
       rst          => rst,
       pc_write     => pc_write,
       pc_src       => pc_src,
-      jtarget      => jtarget,
+      q_target     => q_target,
       redir_target => redir_target,
-      load_value   => load_value,
       pc           => pc,
       pc_plus1     => pc_plus1
     );
@@ -67,7 +65,7 @@ begin
     end procedure;
   begin
     rst <= '1';
-    wait for 2 * CLK_PERIOD;
+    wait for 1 * CLK_PERIOD;
     wait until falling_edge(clk);
     rst <= '0';
 

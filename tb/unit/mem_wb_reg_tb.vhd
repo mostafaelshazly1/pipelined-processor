@@ -2,9 +2,9 @@
 -- File        : mem_wb_reg_tb.vhd
 -- Owner       : Mahmoud Aboelelaa (D) - MEM/WB, integration & tools (docs/TEAM.md)
 -- Status      : SKELETON - write the test cases
--- Description : Unit testbench for mem_wb_reg. Self-checking: every check prints PASS/FAIL, the summary is at the end.
+-- Description : Unit testbench for mem_wb_reg (41 bits). Self-checking.
 -- TODO        :
---   * Load and reset.
+--   * Load and reset (reset clears wb_ctrl and mtor; result/rdst/int_idx need not reset).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -19,11 +19,15 @@ architecture sim of mem_wb_reg_tb is
   signal clk        : std_logic := '0';
   signal rst        : std_logic := '0';
   signal wb_ctrl_in : wb_ctrl_t := WB_NOP;
+  signal mtor_in    : std_logic := '0';
   signal result_in  : word_t := (others => '0');
   signal rdst_in    : reg_t := (others => '0');
+  signal int_idx_in : std_logic := '0';
   signal wb_ctrl    : wb_ctrl_t := WB_NOP;
+  signal mtor       : std_logic := '0';
   signal result     : word_t := (others => '0');
   signal rdst       : reg_t := (others => '0');
+  signal int_idx    : std_logic := '0';
   signal sim_done : boolean := false;
 begin
 
@@ -32,11 +36,15 @@ begin
       clk        => clk,
       rst        => rst,
       wb_ctrl_in => wb_ctrl_in,
+      mtor_in    => mtor_in,
       result_in  => result_in,
       rdst_in    => rdst_in,
+      int_idx_in => int_idx_in,
       wb_ctrl    => wb_ctrl,
+      mtor       => mtor,
       result     => result,
-      rdst       => rdst
+      rdst       => rdst,
+      int_idx    => int_idx
     );
 
   clk_gen : process
@@ -63,7 +71,7 @@ begin
     end procedure;
   begin
     rst <= '1';
-    wait for 2 * CLK_PERIOD;
+    wait for 1 * CLK_PERIOD;
     wait until falling_edge(clk);
     rst <= '0';
 

@@ -2,9 +2,10 @@
 -- File        : sp_unit_tb.vhd
 -- Owner       : Youssif Ahmed (C) - Execute 1 & 2 (docs/TEAM.md)
 -- Status      : SKELETON - write the test cases
--- Description : Unit testbench for sp_unit. Self-checking: every check prints PASS/FAIL, the summary is at the end.
+-- Description : Unit testbench for sp_unit (single 12-bit add/sub). Self-checking.
 -- TODO        :
---   * Reset = 4095.
+--   * 1-cycle reset = 4095.
+--   * SPOP_DEC -> sp_next = sp - 1; SPOP_INC -> sp_next = sp + 1 (pop address).
 --   * Push, push, pop, pop returns to 4095.
 -------------------------------------------------------------------------------
 library ieee;
@@ -19,19 +20,19 @@ architecture sim of sp_unit_tb is
   constant CLK_PERIOD : time := 10 ns;
   signal clk      : std_logic := '0';
   signal rst      : std_logic := '0';
-  signal sp_op    : sel2_t := (others => '0');
+  signal sp_op    : sel2_t := SPOP_KEEP;
   signal sp       : addr_t := (others => '0');
-  signal sp_plus1 : addr_t := (others => '0');
+  signal sp_next  : addr_t := (others => '0');
   signal sim_done : boolean := false;
 begin
 
   dut : entity work.sp_unit
     port map (
-      clk      => clk,
-      rst      => rst,
-      sp_op    => sp_op,
-      sp       => sp,
-      sp_plus1 => sp_plus1
+      clk     => clk,
+      rst     => rst,
+      sp_op   => sp_op,
+      sp      => sp,
+      sp_next => sp_next
     );
 
   clk_gen : process
@@ -58,7 +59,7 @@ begin
     end procedure;
   begin
     rst <= '1';
-    wait for 2 * CLK_PERIOD;
+    wait for 1 * CLK_PERIOD;
     wait until falling_edge(clk);
     rst <= '0';
 

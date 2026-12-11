@@ -2,9 +2,12 @@
 -- File        : id_ex1_reg.vhd
 -- Owner       : Mostafa Elshazly (B) - Decode (docs/TEAM.md)
 -- Status      : SKELETON - write the architecture
--- Description : ID/EX1 register: 130 bits (131 with Pred).
+-- Description : ID/EX1 register: 117 bits (118 with Pred).
+--               ctrl 20 · pc_field 12 · data1 32 · data2 32 (RF Rs2 or full 32-bit q) · imm12 12 · rdst/rs1/rs2 9 (+ pred 1).
 -- TODO        :
---   * Only the control part must be cleared on flush/reset; data fields may keep garbage.
+--   * Area rule (Cyclone V ALMs): only clear ctrl (and pred) on flush/reset;
+--     do NOT reset or flush data/address/reg-index fields so FFs pack cleanly into ALMs.
+--   * When DYN_PRED = false, top ties pred_in => '0' and Quartus sweeps the pred FF.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -16,13 +19,13 @@ entity id_ex1_reg is
     clk         : in  std_logic;  -- system clock (rising edge)
     rst         : in  std_logic;  -- synchronous reset, active high
     flush       : in  std_logic;  -- mispredict: load CTRL_NOP
-    ctrl_in     : in  ctrl_t;  -- after the bubble mux
-    pred_in     : in  std_logic;
+    ctrl_in     : in  ctrl_t;     -- 20-bit control word after the bubble mux
+    pred_in     : in  std_logic;  -- '0' in static build
     pc_field_in : in  addr_t;
     data1_in    : in  word_t;
-    data2_in    : in  word_t;
-    imm_in      : in  imm_t;  -- q[16:0]
-    rdst_in     : in  reg_t;  -- after the Rdst mux
+    data2_in    : in  word_t;     -- RF Data2, or full 32-bit q when alu_src = 1
+    imm12_in    : in  addr_t;     -- q[11:0] (for LDD/STD offset and Jcc target in EX2)
+    rdst_in     : in  reg_t;      -- after the Rdst mux
     rs1_in      : in  reg_t;
     rs2_in      : in  reg_t;
     ctrl        : out ctrl_t;
@@ -30,7 +33,7 @@ entity id_ex1_reg is
     pc_field    : out addr_t;
     data1       : out word_t;
     data2       : out word_t;
-    imm         : out imm_t;
+    imm12       : out addr_t;
     rdst        : out reg_t;
     rs1         : out reg_t;
     rs2         : out reg_t

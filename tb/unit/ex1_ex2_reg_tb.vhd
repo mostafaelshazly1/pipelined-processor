@@ -2,9 +2,9 @@
 -- File        : ex1_ex2_reg_tb.vhd
 -- Owner       : Youssif Ahmed (C) - Execute 1 & 2 (docs/TEAM.md)
 -- Status      : SKELETON - write the test cases
--- Description : Unit testbench for ex1_ex2_reg. Self-checking: every check prints PASS/FAIL, the summary is at the end.
+-- Description : Unit testbench for ex1_ex2_reg (71/72 bits). Self-checking.
 -- TODO        :
---   * Load and flush.
+--   * Load and flush (flush/rst clears ex2_ctrl, mem_ctrl, wb_ctrl, pred; data fields need not reset).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -16,53 +16,49 @@ end entity ex1_ex2_reg_tb;
 
 architecture sim of ex1_ex2_reg_tb is
   constant CLK_PERIOD : time := 10 ns;
-  signal clk         : std_logic := '0';
-  signal rst         : std_logic := '0';
-  signal flush       : std_logic := '0';
-  signal ex2_ctrl_in : ex2_ctrl_t := EX2_NOP;
-  signal mem_ctrl_in : mem_ctrl_t := MEM_NOP;
-  signal wb_ctrl_in  : wb_ctrl_t := WB_NOP;
-  signal pred_in     : std_logic := '0';
-  signal pc_field_in : addr_t := (others => '0');
-  signal result_in   : word_t := (others => '0');
-  signal data2_in    : word_t := (others => '0');
-  signal imm12_in    : addr_t := (others => '0');
-  signal rdst_in     : reg_t := (others => '0');
-  signal ex2_ctrl    : ex2_ctrl_t := EX2_NOP;
-  signal mem_ctrl    : mem_ctrl_t := MEM_NOP;
-  signal wb_ctrl     : wb_ctrl_t := WB_NOP;
-  signal pred        : std_logic := '0';
-  signal pc_field    : addr_t := (others => '0');
-  signal result      : word_t := (others => '0');
-  signal data2       : word_t := (others => '0');
-  signal imm12       : addr_t := (others => '0');
-  signal rdst        : reg_t := (others => '0');
+  signal clk           : std_logic := '0';
+  signal rst           : std_logic := '0';
+  signal flush         : std_logic := '0';
+  signal ex2_ctrl_in   : ex2_ctrl_t := EX2_NOP;
+  signal mem_ctrl_in   : mem_ctrl_t := MEM_NOP;
+  signal wb_ctrl_in    : wb_ctrl_t := WB_NOP;
+  signal pred_in       : std_logic := '0';
+  signal pc_or_base_in : addr_t := (others => '0');
+  signal result_in     : word_t := (others => '0');
+  signal imm12_in      : addr_t := (others => '0');
+  signal rdst_in       : reg_t := (others => '0');
+  signal ex2_ctrl      : ex2_ctrl_t := EX2_NOP;
+  signal mem_ctrl      : mem_ctrl_t := MEM_NOP;
+  signal wb_ctrl       : wb_ctrl_t := WB_NOP;
+  signal pred          : std_logic := '0';
+  signal pc_or_base    : addr_t := (others => '0');
+  signal result        : word_t := (others => '0');
+  signal imm12         : addr_t := (others => '0');
+  signal rdst          : reg_t := (others => '0');
   signal sim_done : boolean := false;
 begin
 
   dut : entity work.ex1_ex2_reg
     port map (
-      clk         => clk,
-      rst         => rst,
-      flush       => flush,
-      ex2_ctrl_in => ex2_ctrl_in,
-      mem_ctrl_in => mem_ctrl_in,
-      wb_ctrl_in  => wb_ctrl_in,
-      pred_in     => pred_in,
-      pc_field_in => pc_field_in,
-      result_in   => result_in,
-      data2_in    => data2_in,
-      imm12_in    => imm12_in,
-      rdst_in     => rdst_in,
-      ex2_ctrl    => ex2_ctrl,
-      mem_ctrl    => mem_ctrl,
-      wb_ctrl     => wb_ctrl,
-      pred        => pred,
-      pc_field    => pc_field,
-      result      => result,
-      data2       => data2,
-      imm12       => imm12,
-      rdst        => rdst
+      clk           => clk,
+      rst           => rst,
+      flush         => flush,
+      ex2_ctrl_in   => ex2_ctrl_in,
+      mem_ctrl_in   => mem_ctrl_in,
+      wb_ctrl_in    => wb_ctrl_in,
+      pred_in       => pred_in,
+      pc_or_base_in => pc_or_base_in,
+      result_in     => result_in,
+      imm12_in      => imm12_in,
+      rdst_in       => rdst_in,
+      ex2_ctrl      => ex2_ctrl,
+      mem_ctrl      => mem_ctrl,
+      wb_ctrl       => wb_ctrl,
+      pred          => pred,
+      pc_or_base    => pc_or_base,
+      result        => result,
+      imm12         => imm12,
+      rdst          => rdst
     );
 
   clk_gen : process
@@ -89,7 +85,7 @@ begin
     end procedure;
   begin
     rst <= '1';
-    wait for 2 * CLK_PERIOD;
+    wait for 1 * CLK_PERIOD;
     wait until falling_edge(clk);
     rst <= '0';
 

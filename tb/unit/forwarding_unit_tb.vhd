@@ -5,7 +5,9 @@
 -- Description : Unit testbench for forwarding_unit. Self-checking: every check prints PASS/FAIL, the summary is at the end.
 -- TODO        :
 --   * Each source alone, then all three matching: EX1/EX2 wins.
+--   * R0 forwards normally (R0 is writable).
 --   * swap_b = 1 with EX1/EX2 matching: EX2/MEM or RF is picked.
+--   * alu_src = 1 forces fwd_b = FWD_RF even when rs2 matches a writing stage.
 --   * RegWrite = 0 never forwards.
 -------------------------------------------------------------------------------
 library ieee;
@@ -20,6 +22,7 @@ architecture sim of forwarding_unit_tb is
   constant CLK_PERIOD : time := 10 ns;
   signal rs1             : reg_t := (others => '0');
   signal rs2             : reg_t := (others => '0');
+  signal alu_src         : std_logic := '0';
   signal swap_b          : std_logic := '0';
   signal exex_rdst       : reg_t := (others => '0');
   signal exex_reg_write  : std_logic := '0';
@@ -36,6 +39,7 @@ begin
     port map (
       rs1             => rs1,
       rs2             => rs2,
+      alu_src         => alu_src,
       swap_b          => swap_b,
       exex_rdst       => exex_rdst,
       exex_reg_write  => exex_reg_write,

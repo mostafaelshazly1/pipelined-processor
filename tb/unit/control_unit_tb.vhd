@@ -4,7 +4,8 @@
 -- Status      : SKELETON - write the test cases
 -- Description : Unit testbench for control_unit. Self-checking: every check prints PASS/FAIL, the summary is at the end.
 -- TODO        :
---   * Loop over all 32 opcodes and compare with a table in the testbench.
+--   * Loop over all 30 used opcodes (skipping don't-care 10110/10111) and compare with docs/CONTROL_SIGNALS.md.
+--   * Verify 20-bit ctrl_t: IN uses ALU_INPORT, PUSH/STD use ALU_PASSB, flag_op, jcc_op, sp_op, store_sel in EX2.
 --   * SWAP with swap_phase 0 and 1.
 -------------------------------------------------------------------------------
 library ieee;

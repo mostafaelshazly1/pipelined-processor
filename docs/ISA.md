@@ -1,6 +1,6 @@
 # Instruction set and encoding
 
-Source: updated Phase 1 report (`docs/phase2/Phase1_Report.docx`), section 1. Opcode constants are in `rtl/pkg/cpu_pkg.vhd`.
+Source: updated Phase 1 report (`docs/phase2/Phase1_Report.docx`), section 1, plus TA clarifications. Opcode constants are in `rtl/pkg/cpu_pkg.vhd`.
 
 ## Format
 
@@ -13,9 +13,11 @@ Source: updated Phase 1 report (`docs/phase2/Phase1_Report.docx`), section 1. Op
 +--------------------------------------------------------+
 ```
 
-- JZ/JN/JC: `op[28:27]` is the condition: `00` Z, `01` N, `10` C.
-- Word 2 is extended to 32 bits **by the assembler**: sign-extended for IADD and offsets, zero-extended otherwise. The CPU keeps `Imm[16:0]` and rebuilds bits 31:17 by copying bit 16.
+- **2-word instructions are required by the TA** (for extendibility). Only bits `[31:18]` (14 bits) of word 1 are stored in IR Hold / InstrSel; word 2 is read directly from `q[31:0]`.
+- Word 2 is extended to 32 bits **by the assembler**: sign-extended for IADD and offsets, zero-extended otherwise. When `alu_src = 1`, Decode loads the full 32-bit `q[31:0]` into `ID/EX1.Data2` (supporting full 32-bit immediates with zero extension hardware); `ID/EX1` keeps only `Imm[11:0]` for EX2 offsets and branch targets.
+- JZ/JN/JC: `op[28:27]` is `00` Z, `01` N, `10` C (mapped to `JCC_Z/N/C` in `control_unit`).
 - Addresses are 12 bits (4K words). Jump targets are absolute.
+- Registers `R0..R7` are all general-purpose writable registers (do not hardwire R0 to 0 unless explicitly instructed otherwise).
 
 ## Instructions
 
@@ -52,20 +54,23 @@ Source: updated Phase 1 report (`docs/phase2/Phase1_Report.docx`), section 1. Op
 | RET | 11110 | 1 | `RET` | | | | |
 | RTI | 11111 | 1 | `RTI` | | | | |
 
+*(Unused opcodes `10110` and `10111` are don't-cares in `control_unit.vhd`.)*
+
 ## Flags
 
 | Instr | Z | N | C |
 |---|---|---|---|
-| NOT, AND, SHR | ✓ | ✓ | – |
+| NOT, AND, SHR | ✓ | ✓ | keep previous (TA confirmed) |
 | INC, ADD, SUB, CMP, IADD, SHL | ✓ | ✓ | ✓ |
 | SETC | – | – | 1 |
 | JZ/JN/JC taken | the tested flag ← 0 | | |
 | RTI | restored | restored | restored |
 
-**Team decisions:** fill these in and keep them in sync with the ALU.
-- Carry on SUB/CMP: borrow, so C = 1 when `Rsrc1 < Rsrc2` (unsigned). *(confirm)*
-- Carry on SHL: the last bit shifted out. *(confirm)*
-- Shift amount: `Imm[4:0]`. *(confirm)*
+**Confirmed rules (TA + team decisions):**
+- **Shifts (`SHL`, `SHR`):** **logical** shifts (TA confirmed); shift amount = `Imm[4:0]`.
+- **Carry on `NOT`, `AND`, `SHR`:** keeps its previous value (TA confirmed).
+- **Carry on `SUB`/`CMP`:** borrow, so `C = 1` when `Rsrc1 < Rsrc2` (unsigned).
+- **Carry on `SHL`:** the last bit shifted out (`bit 32` of a 33-bit left shift; `0` when shift amount is `0`).
 
 ## Memory map
 

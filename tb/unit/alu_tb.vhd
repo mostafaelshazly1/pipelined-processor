@@ -2,11 +2,11 @@
 -- File        : alu_tb.vhd
 -- Owner       : Youssif Ahmed (C) - Execute 1 & 2 (docs/TEAM.md)
 -- Status      : SKELETON - write the test cases
--- Description : Unit testbench for alu. Self-checking: every check prints PASS/FAIL, the summary is at the end.
+-- Description : Unit testbench for alu (10 ops including ALU_INPORT). Self-checking.
 -- TODO        :
---   * Each op with normal values and edge values (0, 0xFFFFFFFF, 0x80000000).
---   * Carry for ADD, SUB, INC, SHL.
---   * Shift by 0 and by 31.
+--   * Each op (PASSA, PASSB, NOT, INC, ADD, SUB, AND, SHL, SHR, INPORT) with normal and edge values (0, 0xFFFFFFFF, 0x80000000).
+--   * Carry for ADD, SUB (borrow), INC, SHL (last bit shifted out; 0 on shamt = 0).
+--   * Logical shift by 0 and by 31 (SHR shifts in 0s on MSB).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -18,21 +18,23 @@ end entity alu_tb;
 
 architecture sim of alu_tb is
   constant CLK_PERIOD : time := 10 ns;
-  signal a      : word_t := (others => '0');
-  signal b      : word_t := (others => '0');
-  signal op     : aluop_t := (others => '0');
-  signal result : word_t := (others => '0');
-  signal flags  : flags_t := (others => '0');
+  signal a       : word_t := (others => '0');
+  signal b       : word_t := (others => '0');
+  signal in_port : word_t := (others => '0');
+  signal op      : aluop_t := (others => '0');
+  signal result  : word_t := (others => '0');
+  signal flags   : flags_t := (others => '0');
   signal sim_done : boolean := false;
 begin
 
   dut : entity work.alu
     port map (
-      a      => a,
-      b      => b,
-      op     => op,
-      result => result,
-      flags  => flags
+      a       => a,
+      b       => b,
+      in_port => in_port,
+      op      => op,
+      result  => result,
+      flags   => flags
     );
 
   stim : process

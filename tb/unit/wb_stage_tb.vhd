@@ -4,8 +4,9 @@
 -- Status      : SKELETON - write the test cases
 -- Description : Unit testbench for wb_stage. Self-checking: every check prints PASS/FAIL, the summary is at the end.
 -- TODO        :
---   * MtoR 0 and 1.
---   * OUT writes the port only when out_en = 1.
+--   * mtor 0 and 1.
+--   * OUT writes the port only when wb_ctrl.out_en = 1.
+--   * int_idx passes int_idx_in through for INT 0 / INT 1.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -20,6 +21,8 @@ architecture sim of wb_stage_tb is
   signal clk         : std_logic := '0';
   signal rst         : std_logic := '0';
   signal wb_ctrl     : wb_ctrl_t := WB_NOP;
+  signal mtor        : std_logic := '0';
+  signal int_idx_in  : std_logic := '0';
   signal result      : word_t := (others => '0');
   signal rdst        : reg_t := (others => '0');
   signal q           : word_t := (others => '0');
@@ -38,6 +41,8 @@ begin
       clk         => clk,
       rst         => rst,
       wb_ctrl     => wb_ctrl,
+      mtor        => mtor,
+      int_idx_in  => int_idx_in,
       result      => result,
       rdst        => rdst,
       q           => q,
@@ -74,7 +79,7 @@ begin
     end procedure;
   begin
     rst <= '1';
-    wait for 2 * CLK_PERIOD;
+    wait for 1 * CLK_PERIOD;
     wait until falling_edge(clk);
     rst <= '0';
 
