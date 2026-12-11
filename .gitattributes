@@ -1,0 +1,9 @@
+* text=auto
+*.vhd text eol=lf
+*.do  text eol=lf
+*.py  text eol=lf
+*.md  text eol=lf
+*.asm text eol=lf
+*.docx binary
+*.pdf  binary
+*.png  binary

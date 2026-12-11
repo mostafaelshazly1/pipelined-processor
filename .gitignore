@@ -1,0 +1,33 @@
+# ModelSim
+work/
+transcript
+*.wlf
+wlf*
+modelsim.ini
+*.vstf
+vsim.dbg
+
+# Quartus
+quartus/db/
+quartus/incremental_db/
+quartus/output_files/
+quartus/simulation/
+quartus/greybox_tmp/
+quartus/*.qws
+quartus/*.qdf
+quartus/c5_pin_model_dump.txt
+quartus/PLLJ_PLLSPE_INFO.txt
+*.bak
+
+# Assembler output
+programs/build/*
+!programs/build/.gitkeep
+__pycache__/
+*.pyc
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*~

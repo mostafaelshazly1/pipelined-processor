@@ -1,0 +1,1892 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pipeline simulator · Schematic v7</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@600;800&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: a lab instrument — exact, calm, one loud colour reserved for "something happened".
+   IDEA: the classic pipeline timing chart from the textbook, but alive: you clock it.
+   PICTURE: six stage slots with the instruction in each, large, above the growing chart.
+   COLOUR and TYPE: white / black / vermilion (night: vermilion on #120d0b); Sofia Sans Condensed, Instrument Sans, Plex Mono for code.
+   LAYOUT: controls, stage strip, then "what happened" beside machine state, chart, memory, editor. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#111111,#f3ede9);--mut:light-dark(#66605c,#a8998f);--rule:light-dark(#e7e3e0,#2e2420);--soft:light-dark(#f6f3f1,#1b1411);--acc:light-dark(#ff4a1c,#ff6a3d);--accs:light-dark(rgba(255,74,28,.11),rgba(255,106,61,.16));--sup:light-dark(#1f5fbf,#7fb0ff);--sups:light-dark(rgba(31,95,191,.10),rgba(127,176,255,.14))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:800 clamp(34px,5vw,50px)/1.05 "Sofia Sans Condensed",sans-serif;margin:0 0 6px;text-wrap:balance}
+h2{font:800 24px/1.1 "Sofia Sans Condensed",sans-serif;margin:28px 0 10px}
+.lede{margin:0;color:var(--mut);max-width:70ch}
+code,.m{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.92em}
+.scroll{overflow-x:auto}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0;padding:2px}
+.chips button{flex:none}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border:1.5px solid var(--ink);background:var(--bg);border-radius:999px;cursor:pointer;font-weight:600;font-size:15px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button.hot{border-color:var(--acc);color:var(--acc)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.what{margin:14px 0 0;max-width:80ch;font-size:16px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 0;border-block:1.5px solid var(--ink);position:sticky;top:0;background:var(--bg);z-index:5}
+.cyc{display:flex;align-items:baseline;gap:8px;margin-right:6px}
+.cyc span{color:var(--mut);font-size:14px}
+.cyc b{font:800 44px/1 "Sofia Sans Condensed",sans-serif;min-width:2.2ch}
+.bar label{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut)}
+.bar input,.bar select{min-height:44px;border:1.5px solid var(--rule);border-radius:10px;padding:0 10px;background:var(--bg);font-size:16px}
+.bar input{width:9.5em;font-family:"IBM Plex Mono",monospace}
+.spacer{flex:1}
+.pcrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}
+.kv{border:1.5px solid var(--rule);border-radius:12px;padding:8px 12px}
+.kv small{display:block;color:var(--mut);font-size:13px}
+.kv b{font:600 20px/1.25 "IBM Plex Mono",monospace}
+.kv i{display:block;font-style:normal;font-size:13px;color:var(--mut)}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.pill{font-size:13px;padding:4px 10px;border-radius:999px;border:1.5px solid var(--rule);color:var(--mut)}
+.pill.on{border-color:var(--acc);color:var(--acc);background:var(--accs);font-weight:600}
+.pill.fw.on{border-color:var(--sup);color:var(--sup);background:var(--sups)}
+.stages{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0}
+.st{position:relative;border:1.5px solid var(--ink);margin-right:22px;border-radius:14px;padding:12px;min-height:210px;background:var(--bg);display:flex;flex-direction:column;gap:6px;transition:background .25s}
+.st:last-child{margin-right:0}
+.st:not(:last-child)::after{content:attr(data-reg);position:absolute;right:-22px;top:12px;bottom:12px;width:16px;margin-right:3px;background:var(--soft);border:1px solid var(--rule);border-radius:4px;writing-mode:vertical-rl;font-size:11px;color:var(--mut);display:flex;align-items:center;justify-content:center;letter-spacing:.02em}
+.st h3{margin:0;font:800 19px/1 "Sofia Sans Condensed",sans-serif}
+.st h3 span{color:var(--mut);font-weight:600}
+.st .ins{font:500 17px/1.3 "IBM Plex Mono",monospace;min-height:2.6em}
+.st .det{font-size:13.5px;color:var(--mut);line-height:1.45}
+.st.bub{border-style:dashed;border-color:var(--rule)}
+.st.bub .ins{color:var(--mut)}
+.st.ev{border-color:var(--acc);background:var(--accs)}
+.st.fl .ins{text-decoration:line-through;color:var(--acc)}
+.st.fw{border-color:var(--sup);background:var(--sups)}
+.tag{align-self:flex-start;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--acc);color:#fff}
+.tag.b{background:var(--sup)}
+.cols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px}
+ol.log{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+ol.log li{display:grid;grid-template-columns:3.4em minmax(0,1fr);gap:10px;padding:8px 10px;border-radius:10px;background:var(--soft);font-size:15px}
+ol.log li b{font:800 15px/1.5 "Sofia Sans Condensed",sans-serif}
+ol.log li.flush,ol.log li.stall,ol.log li.struct,ol.log li.int,ol.log li.freeze{background:var(--accs)}
+ol.log li.flush b,ol.log li.stall b,ol.log li.struct b,ol.log li.int b,ol.log li.freeze b{color:var(--acc)}
+ol.log li.fwd{background:var(--sups)}ol.log li.fwd b{color:var(--sup)}
+table{border-collapse:collapse;width:100%}
+.regs td,.regs th{padding:5px 8px;border-bottom:1px solid var(--rule);text-align:left;font-size:15px}
+.regs td.v{font-family:"IBM Plex Mono",monospace;text-align:right;white-space:nowrap}
+.regs tr.ch td{color:var(--acc);font-weight:600}
+.flags{display:flex;gap:6px}.flags span{font:600 15px "IBM Plex Mono",monospace;padding:2px 8px;border:1.5px solid var(--rule);border-radius:6px}.flags span.on{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.chart{font-size:13px}
+.chart th,.chart td{border:1px solid var(--rule);padding:0;text-align:center;min-width:34px;height:30px;font-family:"IBM Plex Mono",monospace}
+.chart th{font-weight:500;color:var(--mut);cursor:pointer}
+.chart th.now{background:var(--ink);color:var(--bg)}
+.chart td.lab{text-align:left;padding:0 10px;white-space:nowrap;min-width:13em;font-family:"Instrument Sans",sans-serif;position:sticky;left:0;background:var(--bg);z-index:1}
+.chart td.lab.sub{padding-left:24px;color:var(--mut)}
+.chart td.now{outline:2px solid var(--ink);outline-offset:-2px}
+.chart td.c-stall{background:var(--accs);color:var(--acc)}
+.chart td.c-flush,.chart td.c-replaced{color:var(--acc);font-weight:600}
+.chart td.c-W{background:var(--soft)}
+.memt td{padding:4px 8px;border-bottom:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.memt td.a{font-family:"IBM Plex Mono",monospace;color:var(--mut)}
+.memt td.w{font-family:"IBM Plex Mono",monospace;font-size:13px;color:var(--mut)}
+.memt td.s{font-family:"IBM Plex Mono",monospace;white-space:normal}
+.memt tr.f td{background:var(--soft)}
+.memt tr.mo td{background:var(--accs)}
+.mk{font:600 12px "Instrument Sans";padding:1px 7px;border-radius:999px;background:var(--ink);color:var(--bg);margin-left:6px;white-space:nowrap}
+.mk.a{background:var(--acc);color:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;color:var(--mut);margin:8px 0 0}
+details{margin-top:28px;border-top:1.5px solid var(--ink);padding-top:12px}
+summary{cursor:pointer;font:800 22px "Sofia Sans Condensed",sans-serif;min-height:44px;display:flex;align-items:center}
+textarea{width:100%;min-height:340px;border:1.5px solid var(--rule);border-radius:12px;padding:12px;background:var(--soft);font:14px/1.5 "IBM Plex Mono",monospace}
+.err{color:var(--acc);font-size:14px}
+.note{font-size:14px;color:var(--mut);max-width:90ch}
+.dp{margin:4px 0 18px}
+.dp svg{display:block;width:100%;min-width:880px;height:auto}
+.bleed{width:calc(100vw - 2*max(4vw,16px));max-width:1800px;position:relative;left:50%;transform:translateX(-50%)}
+.dpgrid{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:18px;align-items:start}
+.dpgrid.wide{grid-template-columns:minmax(0,1fr)}.dpgrid.wide .side{display:none}
+.dphead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:6px 0 10px}.dphead h2{margin:0}
+.side{position:sticky;top:92px;max-height:calc(100vh - 110px);overflow:auto;border:1.5px solid var(--ink);border-radius:14px;padding:12px;background:var(--bg)}
+.side header{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}
+.side header b{font:800 20px/1.1 "Sofia Sans Condensed",sans-serif}
+.side header span{font-size:13px;color:var(--mut)}
+.side h5{font:600 14px "Instrument Sans";margin:10px 0 8px;color:var(--mut)}
+.side summary{font:600 14px "Instrument Sans";color:var(--mut);min-height:40px}
+.cx{border:1.5px solid var(--rule);border-left-width:5px;border-radius:10px;padding:9px 11px;margin-bottom:9px;cursor:pointer;scroll-margin:8px}
+.cx.on{border-color:var(--ink)}.cx.ev{border-color:var(--acc)}.cx.fw{border-color:var(--sup)}
+.cx.pick{box-shadow:0 0 0 3px var(--acc)}
+.cx h4{margin:0;display:flex;justify-content:space-between;gap:8px;align-items:baseline;font:600 16px/1.3 "Instrument Sans",sans-serif}
+.cx h4 small{font-size:12px;color:var(--mut);white-space:nowrap}
+.cx.ev h4 small{color:var(--acc)}.cx.fw h4 small{color:var(--sup)}
+.cx .now{margin:5px 0;font-size:14.5px;line-height:1.45}
+.cx ul{margin:4px 0 6px;padding-left:18px;font-size:13.5px;line-height:1.45}
+.cx ul li{margin:2px 0}
+.cx .role{margin:4px 0 0;font-size:12.5px;color:var(--mut);line-height:1.4;border-top:1px solid var(--rule);padding-top:5px}
+.cx.idle .now{font-size:13.5px;color:var(--mut)}
+:root{--wire:light-dark(#c9c2bd,#4a3d37);--pick:light-dark(#7a3cff,#b48cff);--stbg:light-dark(#faf8f6,#17110e)}
+.dphead .zb{display:flex;gap:6px;align-items:center}.dphead .zb button{min-height:36px;padding:0 12px;font-size:14px}.dphead .zb span{font:500 13px "IBM Plex Mono",monospace;color:var(--mut);min-width:3.5em;text-align:center}
+.dpwrap{overflow:auto;max-height:calc(100vh - 150px);border:1.5px solid var(--rule);border-radius:14px;background:var(--bg);cursor:default;touch-action:pan-x pan-y}
+.dpwrap.grab{cursor:grabbing}
+.dp svg{display:block;min-width:0;height:auto;user-select:none}
+#dp .stbg{fill:var(--stbg)}
+#dp .memlab{font:600 13px "Instrument Sans";fill:var(--mut)}
+#dp .hd{font:800 24px "Sofia Sans Condensed",sans-serif;fill:var(--ink)}
+#dp .si{font:500 18px "IBM Plex Mono",monospace;fill:var(--ink)}#dp .si.ev{fill:var(--acc)}
+#dp .bn{font:700 14px "Instrument Sans";fill:var(--pick)}
+#dp .bf{font:600 9px "Instrument Sans";fill:var(--mut)}
+#dp .wr path{fill:none;stroke:var(--wire);stroke-width:1.5;marker-end:url(#m0)}
+#dp .wr.kc path,#dp .wr.kh path{stroke-width:1.1}
+#dp .wr.kh path{stroke-dasharray:5 3}#dp .wr.kf path{stroke-dasharray:7 3}
+#dp .wr.kd path{stroke-width:1.7}
+#dp .wr path.n{marker-end:none}
+#dp .wr circle{fill:var(--wire)}
+#dp .wr.on path{stroke:var(--ink);stroke-width:2.8;marker-end:url(#m1)}#dp .wr.on circle{fill:var(--ink)}
+#dp .wr.ev path{stroke:var(--acc);stroke-width:3;marker-end:url(#m2)}#dp .wr.ev circle{fill:var(--acc)}
+#dp .wr.fw path{stroke:var(--sup);stroke-width:3;marker-end:url(#m3)}#dp .wr.fw circle{fill:var(--sup)}
+#dp .wr.kc.on path,#dp .wr.kc.ev path,#dp .wr.kh.on path,#dp .wr.kh.ev path{stroke-width:2.2}
+#dp .wr path.n{marker-end:none!important}
+#dp .wr.rel path{stroke-width:3.4;stroke-opacity:1}#dp .wr.rel:not(.on):not(.ev):not(.fw) path{stroke:var(--mut)}
+#dp .wr.hov path{stroke-width:4}
+#dp .wr.pick path{stroke:var(--pick)!important;stroke-width:4.5!important;marker-end:url(#m4)}#dp .wr.pick circle{fill:var(--pick)}
+#dp .hit path{fill:none;stroke:transparent;stroke-width:14;cursor:pointer;pointer-events:stroke}
+#dp .cmp{cursor:pointer}
+#dp .cmp rect,#dp .cmp polygon{fill:var(--bg);stroke:var(--wire);stroke-width:1.5}
+#dp .cmp.ctl rect{stroke-dasharray:6 4}
+#dp .cmp.k-const rect{stroke-dasharray:3 2}
+#dp .cmp.bar rect{fill:light-dark(#f3eefc,#211a30);stroke:light-dark(#c8b6f0,#4b3b70)}
+#dp .cmp text{fill:var(--mut);pointer-events:none}
+#dp .ct{font:600 14px "Instrument Sans",sans-serif}
+#dp .cl{font:11px "IBM Plex Mono",monospace;opacity:.8}
+#dp .lv{font:600 12px "IBM Plex Mono",monospace;fill:var(--ink)!important}
+#dp .pt{font:9.5px "Instrument Sans";opacity:.85}
+#dp .pn{font:600 10px "Instrument Sans"}#dp .kn{font:600 9px "IBM Plex Mono",monospace}
+#dp .mi{font:9px "IBM Plex Mono",monospace;opacity:.8}
+#dp .cmp.on>rect,#dp .cmp.on>polygon{stroke:var(--ink);stroke-width:2.2;fill:var(--soft)}
+#dp .cmp.on text,#dp .cmp.ev text,#dp .cmp.fw text{fill:var(--ink)}
+#dp .cmp.ev>rect,#dp .cmp.ev>polygon{stroke:var(--acc);stroke-width:2.6;fill:var(--accs)}#dp .cmp.ev .ct{fill:var(--acc)}
+#dp .cmp.fw>rect,#dp .cmp.fw>polygon{stroke:var(--sup);stroke-width:2.6;fill:var(--sups)}#dp .cmp.fw .ct{fill:var(--sup)}
+#dp .cmp.bar.on>rect{fill:light-dark(#e6dcfb,#2c2242);stroke:var(--pick)}#dp .cmp.bar.ev>rect{stroke:var(--acc)}
+#dp .cmp.rel>rect,#dp .cmp.rel>polygon{stroke:var(--pick);stroke-width:2.4}
+#dp .cmp.hov>rect,#dp .cmp.hov>polygon{stroke-width:3.6}
+#dp .cmp.pick>rect,#dp .cmp.pick>polygon{stroke:var(--pick)!important;stroke-width:4.5!important}
+#dp .wl{font:11px "Instrument Sans",sans-serif;fill:var(--mut);paint-order:stroke;stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none}
+#dp .wl.on{fill:var(--ink)}#dp .wl.ev{fill:var(--acc)}#dp .wl.fw{fill:var(--sup)}#dp .wl.pick,#dp .wl.rel{fill:var(--pick);font-weight:600}
+#tip{position:fixed;z-index:20;max-width:320px;background:var(--ink);color:var(--bg);border-radius:8px;padding:6px 10px;font-size:13px;line-height:1.35;pointer-events:none;display:flex;flex-direction:column;gap:1px}
+#tip[hidden]{display:none}#tip span{opacity:.8}#tip .v{font-family:"IBM Plex Mono",monospace;opacity:1}
+.side .sel{border:1.5px solid var(--ink);border-left-width:6px;border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.side .sel.ev{border-color:var(--acc)}.side .sel.fw{border-color:var(--sup)}.side .sel.idle{border-color:var(--rule)}
+.side .sel h4{margin:0;font:800 21px/1.15 "Sofia Sans Condensed",sans-serif}
+.side .sel .meta{margin:3px 0 6px;font-size:13px;color:var(--mut)}.side .sel .meta b{color:var(--ink)}.side .sel.ev .meta b{color:var(--acc)}.side .sel.fw .meta b{color:var(--sup)}
+.side .sel h5{margin:10px 0 3px;font:600 12px "Instrument Sans";letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+.side .sel .now{margin:0;font-size:14.5px;line-height:1.45}.side .sel .why{margin:0;font-size:15px;line-height:1.5}
+.side .route{margin:6px 0;font-size:14px;line-height:1.9}.side .route span{color:var(--mut);display:inline-block;min-width:6.2em}
+.side .lk{min-height:28px;padding:0 10px;font-size:13px;border-width:1px;margin:1px 2px 1px 0}
+.side ul.io{margin:2px 0;padding-left:0;list-style:none;font-size:13px}.side ul.io li{margin:3px 0}.side ul.io li span{color:var(--mut)}
+.side ul.io li.on .lk{border-color:var(--ink);background:var(--soft)}.side ul.io li.ev .lk{border-color:var(--acc);color:var(--acc)}.side ul.io li.fw .lk{border-color:var(--sup);color:var(--sup)}
+.side .mut{color:var(--mut);font-size:13px;margin:2px 0}
+.side details{margin-top:8px;border-top:1px solid var(--rule);padding-top:4px}
+.side ul.ml{list-style:none;margin:4px 0;padding:0;display:grid;gap:6px}
+.side li.mc{border:1.5px solid var(--rule);border-left-width:5px;border-radius:9px;padding:6px 9px;cursor:pointer;display:grid;gap:1px}
+.side li.mc.on{border-left-color:var(--ink)}.side li.mc.ev{border-left-color:var(--acc)}.side li.mc.fw{border-left-color:var(--sup)}
+.side li.mc b{font-size:14px}.side li.mc small{font-size:12px;color:var(--mut)}.side li.mc span{font-size:13px;color:var(--mut);line-height:1.4}
+.chart td.lab.wp{color:var(--mut);font-style:italic}
+.chart td.c-inj{color:var(--acc);font-weight:600}
+.notes{columns:2 380px;column-gap:32px;font-size:14.5px}.notes p{margin:0 0 10px;break-inside:avoid}.notes b{font-weight:600}
+.dpgrid{grid-template-columns:minmax(0,1fr) 400px}
+#dp .absent{opacity:.22}#dp .absent *{pointer-events:none}
+.chart td.c-w1{color:var(--mut)}
+.bar button.dyn{border-color:var(--sup);color:var(--sup)}.bar button.dyn[aria-pressed=true]{background:var(--sup);color:#fff}
+@media(max-width:1000px){.stages{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.st{margin-right:0}.st::after{display:none}.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.stages{grid-template-columns:repeat(2,minmax(0,1fr))}.cyc b{font-size:36px}.st{min-height:170px}.bar{position:static}}
+@media(prefers-reduced-motion:reduce){.st{transition:none}}
+</style></head><body>
+<header class="band"><div class="wrap">
+  <h1>The pipeline, one clock at a time</h1>
+  <p class="lede">A cycle-accurate model of the CMPS 301 design in Schematic v7 (v8 only adds labels): six stages, one synchronous M10K memory addressed from the PC register, 2-word instructions with IR Hold and ImmWait, JMP/CALL taken in Decode, JZ/JN/JC resolved in EX2 with Mispredict, forwarding into EX1, two register write ports, and the optional 2-bit predictor (DYN_PRED). Pick a scenario and press Step.</p>
+  <nav class="chips" id="chips" aria-label="Scenarios"></nav>
+  <p class="what" id="what"></p>
+</div></header>
+<main class="band" style="padding-top:0"><div class="wrap">
+  <div class="bar">
+    <div class="cyc"><span>cycle</span><b id="cyc">0</b></div>
+    <button id="b0" title="Back to reset (Home)">Reset</button>
+    <button id="bb" title="Previous cycle (←)">◀ Back</button>
+    <button id="bs" title="Next cycle (→)" aria-pressed="true">Step ▶</button>
+    <button id="bp">Play</button>
+    <label>Speed <select id="spd"><option value="1400">slow</option><option value="700" selected>normal</option><option value="300">fast</option></select></label>
+    <span class="spacer"></span>
+    <button id="bi" class="hot" title="INTR.IN high during the next cycle">Raise INTR.IN</button>
+    <label>IN.PORT <input id="inp" value="0x00001234" spellcheck="false"></label>
+    <button id="bd" class="dyn" aria-pressed="false" title="The VHDL generic DYN_PRED: off is the static build compiled for ranking">DYN_PRED = false</button>
+  </div>
+  <div class="pcrow" id="pcrow"></div>
+  <div class="pills" id="pills"></div>
+  <section class="dp bleed" aria-label="Processor schematic">
+    <div class="dphead"><h2>The whole processor this cycle</h2>
+      <div class="zb"><button id="zo" title="Zoom out" aria-label="Zoom out">−</button><span id="zl">100%</span><button id="zi" title="Zoom in (or Ctrl + scroll)" aria-label="Zoom in">+</button><button id="zf">Fit</button><button id="tg" aria-pressed="false">Hide guide</button></div></div>
+    <div class="dpgrid"><div class="dpwrap" id="dpwrap"><svg id="dp" role="img" aria-label="Schematic v7 with the components and signals used in the current cycle highlighted. Every box and wire can be clicked."></svg></div>
+    <aside class="side" id="side" aria-label="Guide to the selected component or signal"></aside></div>
+    <p class="legend"><span><b style="color:var(--ink)">Black</b> used this cycle</span><span>grey: idle</span><span style="color:var(--acc)"><b>Vermilion</b> event: jump, stall, word 1 wait, flush, memory access, interrupt, LoadPC</span><span>faded: removed when DYN_PRED = false</span><span style="color:var(--sup)"><b>Blue</b> forwarding</span><span style="color:var(--pick)"><b>Violet</b> your selection and what it connects to</span><span>Thick = data bus · thin = control · dashed = hazard or forwarding information · dashed box = control logic</span><span>Drag to pan, Ctrl + scroll to zoom.</span></p>
+  </section>
+  <div id="tip" hidden></div>
+  <h2>Stage by stage</h2>
+  <div class="stages" id="stages"></div>
+  <div class="cols">
+    <section><h2>What happened in this cycle</h2><ol class="log" id="log"></ol></section>
+    <section><h2>Machine state after the clock edge</h2><div id="state"></div></section>
+  </div>
+  <h2>Pipeline chart</h2>
+  <div class="scroll"><table class="chart" id="chart"></table></div>
+  <p class="legend"><span><b>F</b> the memory reads the instruction (address = PC)</span><span><b>D</b> decode (issue)</span><span><b>D1</b> word 1 waits in IR Hold while word 2 is fetched</span><span><b>E1 E2 M W</b> later stages</span><span style="color:var(--acc)"><b>·</b> stalled</span><span style="color:var(--acc)"><b>×</b> flushed or thrown away</span><span style="color:var(--acc)"><b>F↺</b> interrupt injected in place of a fetch</span><span>Click a cycle number to jump there.</span></p>
+  <div class="cols">
+    <section><h2>Memory (program and data)</h2><div class="scroll"><table class="memt" id="mem"></table></div></section>
+    <section><h2>Vectors and stack</h2><table class="memt" id="stack"></table></section>
+  </div>
+  <details id="ed"><summary>Edit the program</summary>
+    <p class="note">Assembly for the Phase 1 report's encoding. IADD, SHL, SHR, LDM, LDD, STD, JZ, JN, JC, JMP, CALL and INT take two words: the assembler puts the 16-bit value in word 2, sign-extended for IADD and offsets, zero-extended otherwise (LDM, shifts, targets, INT index). <code>.org</code> sets the address, <code>label:</code> names it, <code>.word</code> stores a value. M[0] is the reset vector, M[1] the interrupt handler, and M[2] and M[3] the INT 0 and INT 1 handlers. Comments start with <code>;</code>.</p>
+    <textarea id="src" spellcheck="false" aria-label="Program source"></textarea>
+    <p><button id="ld">Assemble and load</button> <span class="err" id="err"></span></p>
+  </details>
+  <details><summary>Design notes from Schematic v7</summary><div class="notes">
+    <p><b>Hazard handling.</b> Data: forwarding from EX1/EX2, EX2/MEM and MEM/WB into EX1 (newest wins). SWAP's second destination (Rsrcidx) is not forwarded: a reader stalls until SWAP is in WB. Load-use: LDD/POP data is on q in WB, so 2 stalls at distance 1 and 1 at distance 2. Both checks count a register only if UsesRs1/UsesRs2 says the instruction really reads it. Structural: a MemOp in MEM holds PC and clears IF/ID Valid (1 bubble). Control: JMP/CALL jump in Decode; JZ/JN/JC are resolved in EX2 and a mispredict flushes 3. RET/RTI/INT/HW-INT/HLT stop fetch.</p>
+    <p><b>2-word instructions.</b> IADD, SHL, SHR, LDM, LDD, STD, JZ, JN, JC, JMP, CALL and INT carry their 32-bit immediate in word 2. On word 1 the HDU sends a bubble, HoldEn copies q into IR Hold and, if word 2 is fetched, sets ImmWait. Next cycle Decode reads IR Hold and takes Imm straight from q (no extend block). A stall or a busy memory on word 1 only delays the word-2 fetch; no stall can start in the ImmWait cycle.</p>
+    <p><b>IR Hold and InstrSel.</b> q is the instruction register. InstrSel is driven only by flip-flops, with priority IR Hold (UseHold) &gt; HW-INT (IntInj) &gt; NOP (Valid = 0) &gt; q, so there is no stall → InstrSel → stall loop. A mispredict clears UseHold and ImmWait.</p>
+    <p><b>PC control priority.</b> Reset → LoadPC → Mispredict (EX2) → JumpAny (ID) → PCWrite = 0 (stall, StopFetch, MemOp, halt) → PC + 1. JumpAny = JumpID + IsJcc · ImmWait · PredT; JTarget = q[11:0] in the ImmWait cycle.</p>
+    <p><b>Branches and the predictor.</b> Mispredict = IsJcc · (Actual ≠ Pred); RedirTarget = Pred ? PC field (fall-through, A + 2) : Imm[11:0]. ClrFlag = IsJcc · Actual. With DYN_PRED a 16-entry BHT of 2-bit counters (reset 01) is read with PC[3:0]; in the ImmWait cycle PC = A + 2 = the branch's PC field, and the same index is updated from EX2. With DYN_PRED = false, Pred = 0: the static build compiled for ranking.</p>
+    <p><b>Vector reads.</b> INT and HW-INT push in MEM; in WB they raise VecRead (address 1, or 2 + IntIdx with IntIdx = MEM/WB.Result[0]). LoadPC (PC ← q) follows one cycle later because the read is synchronous. RET/RTI read M[SP + 1] in MEM, so their LoadPC is in WB. Reset uses the same VecRead → LoadPC sequence with address 0.</p>
+    <p><b>Hardware interrupt.</b> The INTR flag is injected at fetch: IF/ID gets IntInj = 1 and PC field = PC, and Decode runs HW-INT (opcode 00111, one word). IntInj is blocked in any cycle with JumpAny, Mispredict, LoadPC, a word-2 fetch, a Decode stall, StopFetch or halt. The flag clears only when the HW-INT passes EX2, so a flushed HW-INT is injected again.</p>
+    <p><b>HLT and flags.</b> HLT in Decode only stops fetch; the halt flip-flop is set when HLT reaches WB. CCR is written at the end of EX1 (FlagEn mask, blocked on flush), so a branch in EX2 sees every older instruction's flags. Saved CCR is written by INT/HW-INT in EX2 and restored by RTI.</p>
+    <p><b>Pipeline registers.</b> IF/ID 14 bits (PC field, Valid, IntInj). ID/EX1 146 bits: ctrl 29 (EX1 10, EX2 9, M 3, WB 7), PC field 12, Data1, Data2, Imm 32 each, Rdst/Rs1/Rs2. EX1/EX2 113 (ctrl 19, Imm[11:0] only), EX2/MEM 104, MEM/WB 77. DYN_PRED adds the Pred bit to ID/EX1 and EX1/EX2 (147 and 114).</p>
+  </div></details>
+  <p class="note" style="margin-top:28px">Assumptions the spec and schematic leave open: SUB and CMP set C as a borrow (C = 1 when the first operand is smaller, unsigned); SHR leaves C alone; shift amounts use Imm[4:0]; Rs + Offset and SP are 12-bit (addresses wrap at 4096); LDM, shift amounts and INT indexes outside 16 bits are assembler errors; an interrupt may be injected in a cycle where only the memory port is busy (MemOp is not on the schematic's IntInj block list); interrupts are ignored once halted.</p>
+</div></main>
+<script>
+{
+/* ===== CORE START (no DOM: also runs in node for the tests) ===== */
+/* Opcodes and fields follow the Phase 1 report (section 1) for Schematic v7. */
+const OPC = {NOP:0,HLT:1,SETC:2,OUT:3,IN:4,PUSH:5,POP:6,NOT:8,INC:9,MOV:10,SWAP:11,ADD:12,SUB:13,AND:14,CMP:15,
+  IADD:16,SHL:17,SHR:18,LDM:19,LDD:20,STD:21,JZ:24,JN:25,JC:26,JMP:27,CALL:28,INT:29,RET:30,RTI:31};
+const HWINT_OP = 7;  // 00111: never in memory, injected by the interrupt logic
+const OPN = []; for (const k in OPC) OPN[OPC[k]] = k; OPN[HWINT_OP] = 'HW-INT';
+const TWO = op => (op >= 16 && op <= 21) || (op >= 24 && op <= 29);   // HasImm
+const hx = (v, d = 0) => '0x' + (v >>> 0).toString(16).toUpperCase().padStart(d, '0');
+const sx16 = v => (v & 0x8000) ? (v | 0xFFFF0000) >>> 0 : v & 0xFFFF;
+const enc = (op, rd = 0, r1 = 0, r2 = 0) => ((op << 27) | (rd << 24) | (r1 << 21) | (r2 << 18)) >>> 0;
+const fld = w => ({op: w >>> 27, rd: (w >>> 24) & 7, r1: (w >>> 21) & 7, r2: (w >>> 18) & 7});
+
+function disasm(w) {
+  const f = fld(w), n = OPN[f.op], R = i => 'R' + i;
+  if (!n || n === 'HW-INT') return '.word ' + hx(w);
+  switch (n) {
+    case 'NOP': case 'HLT': case 'SETC': case 'RET': case 'RTI': return n;
+    case 'NOT': case 'INC': case 'IN': case 'POP': return n + ' ' + R(f.rd);
+    case 'OUT': return 'OUT ' + R(f.r1);
+    case 'PUSH': return 'PUSH ' + R(f.r2);
+    case 'MOV': case 'SWAP': return n + ' ' + R(f.rd) + ', ' + R(f.r1);
+    case 'ADD': case 'SUB': case 'AND': return n + ' ' + R(f.rd) + ', ' + R(f.r1) + ', ' + R(f.r2);
+    case 'CMP': return 'CMP ' + R(f.r1) + ', ' + R(f.r2);
+    case 'IADD': return 'IADD ' + R(f.rd) + ', ' + R(f.r1) + ', (word 2)';
+    case 'SHR': case 'SHL': case 'LDM': return n + ' ' + R(f.rd) + ', (word 2)';
+    case 'LDD': return 'LDD ' + R(f.rd) + ', (word 2)(' + R(f.r1) + ')';
+    case 'STD': return 'STD ' + R(f.r2) + ', (word 2)(' + R(f.r1) + ')';
+    default: return n + ' (word 2)';
+  }
+}
+
+/* ---------- assembler: 2-word instructions, word 2 extended to 32 bits here ---------- */
+function assemble(text) {
+  const mem = new Uint32Array(4096), src = {}, errors = [], labels = {}, items = [];
+  let pc = 0;
+  const opOf = line => { const m = line.match(/^(\.?\w+)/); return m ? m[1].toUpperCase() : ''; };
+  text.split('\n').forEach((raw, ln) => {
+    let line = raw.replace(/(;|\/\/|#).*$/, '').trim();
+    if (!line) return;
+    let m;
+    while ((m = line.match(/^([A-Za-z_][\w]*)\s*:\s*/))) { labels[m[1].toLowerCase()] = pc; line = line.slice(m[0].length); }
+    if (!line) return;
+    if ((m = line.match(/^\.org\s+(\S+)/i))) { pc = parseInt(m[1]); return; }
+    const op = opOf(line);
+    items.push({pc, line, ln: ln + 1}); pc += (OPC[op] !== undefined && TWO(OPC[op])) ? 2 : 1;
+  });
+  function num(t) {
+    t = String(t).trim();
+    if (/^-?0x[0-9a-f]+$/i.test(t)) return parseInt(t, 16);
+    if (/^-?\d+$/.test(t)) return parseInt(t, 10);
+    if (labels[t.toLowerCase()] !== undefined) return labels[t.toLowerCase()];
+    throw new Error('unknown value "' + t + '"');
+  }
+  const reg = t => { const m = /^r([0-7])$/i.exec(t.trim()); if (!m) throw new Error('expected a register, got "' + t + '"'); return +m[1]; };
+  const s16 = v => { if (v < -32768 || v > 65535) throw new Error(v + ' does not fit in 16 bits'); return sx16(v & 0xFFFF); };   // sign-extended (IADD, offsets)
+  const u16 = v => { if (v < 0 || v > 65535) throw new Error(v + ' is not a 16-bit unsigned value'); return v >>> 0; };      // zero-extended
+  const tgt = v => { if (v < 0 || v > 4095) throw new Error('target ' + v + ' is outside the 4K address space'); return v; };
+  for (const it of items) {
+    try {
+      const m = it.line.match(/^(\.?\w+)\s*(.*)$/), op = m[1].toUpperCase();
+      const a = m[2] ? m[2].split(',').map(s => s.trim()) : [];
+      const need = n => { if (a.length !== n) throw new Error(op + ' takes ' + n + ' operand(s)'); };
+      const memop = t => { const q = /^(-?\w+)\s*\(\s*(r[0-7])\s*\)$/i.exec(t); if (!q) throw new Error('expected offset(Rn)'); return [num(q[1]), reg(q[2])]; };
+      let w, w2 = null;
+      switch (op) {
+        case '.WORD': need(1); w = num(a[0]) >>> 0; break;
+        case 'NOP': case 'HLT': case 'SETC': case 'RET': case 'RTI': need(0); w = enc(OPC[op]); break;
+        case 'NOT': case 'INC': need(1); w = enc(OPC[op], reg(a[0]), reg(a[0])); break;
+        case 'IN': case 'POP': need(1); w = enc(OPC[op], reg(a[0])); break;
+        case 'OUT': need(1); w = enc(OPC.OUT, 0, reg(a[0])); break;
+        case 'PUSH': need(1); w = enc(OPC.PUSH, 0, 0, reg(a[0])); break;
+        case 'MOV': need(2); w = enc(OPC.MOV, reg(a[0]), reg(a[1])); break;
+        case 'SWAP': need(2); w = enc(OPC.SWAP, reg(a[0]), reg(a[1]), reg(a[0])); break;
+        case 'ADD': case 'SUB': case 'AND': need(3); w = enc(OPC[op], reg(a[0]), reg(a[1]), reg(a[2])); break;
+        case 'CMP': need(2); w = enc(OPC.CMP, 0, reg(a[0]), reg(a[1])); break;
+        case 'IADD': need(3); w = enc(OPC.IADD, reg(a[0]), reg(a[1])); w2 = s16(num(a[2])); break;
+        case 'SHR': case 'SHL': need(2); w = enc(OPC[op], reg(a[0]), reg(a[0])); w2 = u16(num(a[1])); break;
+        case 'LDM': need(2); w = enc(OPC.LDM, reg(a[0])); w2 = u16(num(a[1])); break;
+        case 'LDD': { need(2); const [o, b] = memop(a[1]); w = enc(OPC.LDD, reg(a[0]), b); w2 = s16(o); break; }
+        case 'STD': { need(2); const [o, b] = memop(a[1]); w = enc(OPC.STD, 0, b, reg(a[0])); w2 = s16(o); break; }
+        case 'JZ': case 'JN': case 'JC': case 'JMP': case 'CALL': need(1); w = enc(OPC[op]); w2 = tgt(num(a[0])); break;
+        case 'INT': { need(1); const i = num(a[0]); if (i !== 0 && i !== 1) throw new Error('INT index must be 0 or 1'); w = enc(OPC.INT); w2 = i; break; }
+        default: throw new Error('unknown instruction "' + op + '"');
+      }
+      mem[it.pc & 0xFFF] = w; src[it.pc & 0xFFF] = it.line;
+      if (w2 !== null) { mem[(it.pc + 1) & 0xFFF] = w2 >>> 0; src[(it.pc + 1) & 0xFFF] = '↳ word 2 of ' + op + ' = ' + hx(w2, 8); }
+    } catch (e) { errors.push('line ' + it.ln + ': ' + e.message); }
+  }
+  return {mem, src, errors, labels};
+}
+function alu(op, a, b) {
+  let r = 0, c = 0, t;
+  switch (op) {
+    case 'ADD': t = a + b; r = t >>> 0; c = t > 0xFFFFFFFF ? 1 : 0; break;
+    case 'SUB': r = (a - b) >>> 0; c = a < b ? 1 : 0; break;
+    case 'INC': t = a + 1; r = t >>> 0; c = t > 0xFFFFFFFF ? 1 : 0; break;
+    case 'AND': r = (a & b) >>> 0; break;
+    case 'NOT': r = (~a) >>> 0; break;
+    case 'SHL': { const n = b & 31; r = (a << n) >>> 0; c = n ? (a >>> (32 - n)) & 1 : 0; break; }
+    case 'SHR': { const n = b & 31; r = a >>> n; break; }
+    case 'PASSA': r = a; break;
+    case 'PASSB': r = b; break;
+  }
+  return {r, z: r === 0 ? 1 : 0, n: r >>> 31, c};
+}
+
+/* ---------- control unit: the control word of report section 2 ---------- */
+const HWI = enc(HWINT_OP);   // the HW-INT pseudo-instruction fed to Decode by InstrSel input 2
+function control(op, hw) {
+  const name = hw ? 'HW-INT' : (OPN[op] && OPN[op] !== 'HW-INT' ? OPN[op] : 'NOP');
+  const c = {name, hw: hw ? 1 : 0, alu: null, aluSrc: 0, inSel: 0, flagEn: null, setc: 0, isJcc: 0, cond: null, jump: 0,
+    spOp: null, addrSrc: null, saveCCR: 0, restoreCCR: 0, memRead: 0, memWrite: 0, storeSel: 0,
+    rw1: 0, rw2: 0, mtor: 0, outEn: 0, retLoad: 0, intVec: 0, isHLT: 0, stop: 0, u1: 0, u2: 0, hasImm: hw ? 0 : (TWO(op) ? 1 : 0)};
+  const ZN = {z: 1, n: 1, c: 0}, ZNC = {z: 1, n: 1, c: 1};
+  switch (name) {
+    case 'HLT': Object.assign(c, {isHLT: 1, stop: 1}); break;
+    case 'SETC': c.setc = 1; break;
+    case 'OUT': Object.assign(c, {alu: 'PASSA', outEn: 1, u1: 1}); break;
+    case 'IN': Object.assign(c, {inSel: 1, rw1: 1}); break;
+    case 'PUSH': Object.assign(c, {spOp: 'push', addrSrc: 'sp', memWrite: 1, u2: 1}); break;
+    case 'POP': Object.assign(c, {spOp: 'pop', addrSrc: 'sp1', memRead: 1, rw1: 1, mtor: 1}); break;
+    case 'NOT': Object.assign(c, {alu: 'NOT', flagEn: ZN, rw1: 1, u1: 1}); break;
+    case 'INC': Object.assign(c, {alu: 'INC', flagEn: ZNC, rw1: 1, u1: 1}); break;
+    case 'MOV': Object.assign(c, {alu: 'PASSA', rw1: 1, u1: 1}); break;
+    case 'SWAP': Object.assign(c, {alu: 'PASSA', rw1: 1, rw2: 1, u1: 1, u2: 1}); break;
+    case 'ADD': Object.assign(c, {alu: 'ADD', flagEn: ZNC, rw1: 1, u1: 1, u2: 1}); break;
+    case 'SUB': Object.assign(c, {alu: 'SUB', flagEn: ZNC, rw1: 1, u1: 1, u2: 1}); break;
+    case 'AND': Object.assign(c, {alu: 'AND', flagEn: ZN, rw1: 1, u1: 1, u2: 1}); break;
+    case 'CMP': Object.assign(c, {alu: 'SUB', flagEn: ZNC, u1: 1, u2: 1}); break;
+    case 'IADD': Object.assign(c, {alu: 'ADD', aluSrc: 1, flagEn: ZNC, rw1: 1, u1: 1}); break;
+    case 'SHL': Object.assign(c, {alu: 'SHL', aluSrc: 1, flagEn: ZNC, rw1: 1, u1: 1}); break;
+    case 'SHR': Object.assign(c, {alu: 'SHR', aluSrc: 1, flagEn: ZN, rw1: 1, u1: 1}); break;
+    case 'LDM': Object.assign(c, {alu: 'PASSB', aluSrc: 1, rw1: 1}); break;
+    case 'LDD': Object.assign(c, {alu: 'PASSA', addrSrc: 'base', memRead: 1, rw1: 1, mtor: 1, u1: 1}); break;
+    case 'STD': Object.assign(c, {alu: 'PASSA', addrSrc: 'base', memWrite: 1, u1: 1, u2: 1}); break;
+    case 'JZ': Object.assign(c, {isJcc: 1, cond: 'Z'}); break;
+    case 'JN': Object.assign(c, {isJcc: 1, cond: 'N'}); break;
+    case 'JC': Object.assign(c, {isJcc: 1, cond: 'C'}); break;
+    case 'JMP': c.jump = 1; break;
+    case 'CALL': Object.assign(c, {jump: 1, spOp: 'push', addrSrc: 'sp', memWrite: 1, storeSel: 1}); break;
+    case 'INT': Object.assign(c, {alu: 'PASSB', aluSrc: 1, saveCCR: 1, spOp: 'push', addrSrc: 'sp', memWrite: 1, storeSel: 1, intVec: 1, stop: 1}); break;
+    case 'HW-INT': Object.assign(c, {saveCCR: 1, spOp: 'push', addrSrc: 'sp', memWrite: 1, storeSel: 1, intVec: 1, stop: 1}); break;
+    case 'RET': Object.assign(c, {spOp: 'pop', addrSrc: 'sp1', memRead: 1, retLoad: 1, stop: 1}); break;
+    case 'RTI': Object.assign(c, {restoreCCR: 1, spOp: 'pop', addrSrc: 'sp1', memRead: 1, retLoad: 1, stop: 1}); break;
+  }
+  return c;
+}
+
+/* ---------- state ---------- */
+function initState(mem, src, inPort, dyn) {
+  // Out of reset the VecRead-delay flip-flop is 1 and the memory has read M[0], so cycle 1 is LoadPC.
+  return {cycle: 0, mem: mem.slice(), src, R: [0, 0, 0, 0, 0, 0, 0, 0], SP: 4095, Z: 0, N: 0, C: 0, sZ: 0, sN: 0, sC: 0, OUT: 0, IN: inPort >>> 0,
+    PC: 0, q: mem[0], qWhat: 'M[0], the reset vector', qKind: 'vec', ifid: null, useHold: 0, irHold: 0, holdMeta: null, immWait: 0,
+    p1: null, p2: null, p3: null, p4: null, intPending: 0, halted: 0, vecLoad: 1, nextId: 1,
+    dyn: dyn ? 1 : 0, bht: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]};
+}
+const cloneState = s => ({...s, mem: s.mem.slice(), R: s.R.slice(), bht: s.bht.slice()});
+const textAt = (s, a) => s.src[a & 0xFFF] || disasm(s.mem[a & 0xFFF]);
+
+/* ---------- one clock cycle ---------- */
+function step(s0, intrIn) {
+  const s = cloneState(s0), cyc = s0.cycle + 1, log = [], st = {}, cells = [], rows = [];
+  s.cycle = cyc;
+  const say = (stage, text, kind) => log.push({stage, text, kind: kind || ''});
+  const cell = (id, stage, mark) => cells.push({id, stage, mark: mark || ''});
+  const x = {intrIn: !!intrIn, pending0: s0.intPending, dyn: !!s0.dyn};
+
+  /* ---- WB ---- */
+  const w = s0.p4; let wbVal = null;
+  if (w) {
+    const c = w.c, bits = [];
+    wbVal = c.mtor ? s0.q : w.result;
+    cell(w.id, 'W');
+    if (c.rw1) { s.R[w.rdst] = wbVal; bits.push('R' + w.rdst + ' ← ' + hx(wbVal) + (c.mtor ? ' (load data straight from q)' : '')); }
+    if (c.rw2) { s.R[w.rsrc] = w.d2; bits.push('R' + w.rsrc + ' ← ' + hx(w.d2) + ' (write port 2)'); }
+    if (c.outEn) { s.OUT = w.result; bits.push('OUT.PORT ← ' + hx(w.result)); }
+    if (c.retLoad) bits.push('LoadPC: PC ← q[11:0] = ' + hx(s0.q & 0xFFF, 3));
+    if (c.intVec) bits.push('VecRead: the memory reads vector M[' + (c.hw ? 1 : 2 + (w.result & 1)) + ']');
+    if (c.isHLT) bits.push('halt flip-flop set: the CPU stops');
+    st.WB = {id: w.id, text: w.text, detail: bits.length ? bits.join(' · ') : 'nothing to write'};
+    say('WB', w.text + ': ' + (bits.length ? bits.join('; ') : 'no register write') + '.', c.retLoad || c.intVec ? 'pc' : c.isHLT ? 'freeze' : '');
+  }
+  const retLoad = !!(w && w.c.retLoad), vecRead = !!(w && w.c.intVec), hlt = !!(w && w.c.isHLT);
+  const loadPC = retLoad || !!s0.vecLoad;
+  const vecSel = vecRead ? (w.c.hw ? 'hw' : 'int') : null, vecAddr = vecRead ? (w.c.hw ? 1 : 2 + (w.result & 1)) : 0;
+  if (hlt) s.halted = 1;
+  Object.assign(x, {w, wbVal, rw1: !!(w && w.c.rw1), rw2: !!(w && w.c.rw2), outEn: !!(w && w.c.outEn), mtor: !!(w && w.c.mtor && w.c.rw1), retLoad, vecRead, vecSel, vecAddr, hlt, loadPC, vecLoad: !!s0.vecLoad});
+
+  /* ---- MEM ---- */
+  const m = s0.p3; let memop = false, memRead = false, memWrite = false, memAddr = 0, wrData = 0;
+  if (m) {
+    const c = m.c; cell(m.id, 'M');
+    let d = 'passes through';
+    if (c.memRead || c.memWrite) {
+      memop = true; memAddr = m.maddr; memRead = !!c.memRead; memWrite = !!c.memWrite;
+      if (memWrite) { wrData = c.storeSel ? m.pcf : m.d2; s.mem[memAddr] = wrData >>> 0; d = 'M[' + hx(memAddr, 3) + '] ← ' + hx(wrData) + (c.storeSel ? ' (return address, zero-extended PC field)' : ''); }
+      else d = 'read M[' + hx(memAddr, 3) + '] (the word is on q next cycle, in WB)';
+      say('MEM', m.text + ': ' + d + '. MemOp = 1, so the memory port belongs to this stage: PC holds and IF/ID Valid ← 0.', 'struct');
+    }
+    st.MEM = {id: m.id, text: m.text, detail: d};
+    s.p4 = {c, result: m.result, d2: m.d2, rdst: m.rdst, rsrc: m.rsrc, pcf: m.pcf, id: m.id, text: m.text};
+  } else s.p4 = null;
+  Object.assign(x, {m, memop, memRead, memWrite, memAddr, wrData, storeSel: !!(m && m.c.storeSel && memWrite)});
+
+  /* ---- EX2 ---- */
+  const e2 = s0.p2; let taken = false, actual = 0, target = 0, clr = null, e2addr = 0, bhtUpd = null;
+  if (e2) {
+    const c = e2.c, bits = []; cell(e2.id, 'E2');
+    if (c.isJcc) {
+      actual = s0[c.cond];
+      const pred = s0.dyn ? e2.pred : 0;
+      taken = actual !== pred;   // "taken" here means Mispredict = IsJcc · (Actual ≠ Pred)
+      target = pred ? e2.pcf : e2.imm12;
+      bits.push(c.cond + ' = ' + actual + ' → ' + (actual ? 'taken' : 'not taken') + ', predicted ' + (pred ? 'taken' : 'not taken') + (taken ? ': MISPREDICT' : ': prediction right'));
+      if (actual) { clr = c.cond; bits.push('ClrFlag: ' + c.cond + ' ← 0'); }
+      if (s0.dyn) {
+        const i = e2.pcf & 15, o = s0.bht[i], n = actual ? Math.min(3, o + 1) : Math.max(0, o - 1);
+        s.bht[i] = n; bhtUpd = {i, o, n}; bits.push('BHT[' + i + '] ' + o.toString(2).padStart(2, '0') + ' → ' + n.toString(2).padStart(2, '0'));
+      }
+    }
+    if (c.spOp === 'push') { e2addr = s0.SP & 0xFFF; s.SP = (s0.SP - 1) & 0xFFF; bits.push('address = SP = ' + e2addr + ', SP ← ' + s.SP); }
+    if (c.spOp === 'pop') { s.SP = (s0.SP + 1) & 0xFFF; e2addr = s.SP; bits.push('SP ← ' + s.SP + ', address = SP + 1 = ' + e2addr); }
+    if (c.addrSrc === 'base') { e2addr = (e2.result + e2.imm12) & 0xFFF; bits.push('address = ' + hx(e2.result) + ' + ' + hx(e2.imm12, 3) + ' = ' + hx(e2addr, 3) + ' (12-bit add)'); }
+    if (c.saveCCR) { s.sZ = s0.Z; s.sN = s0.N; s.sC = s0.C; bits.push('Saved CCR ← Z' + s0.Z + ' N' + s0.N + ' C' + s0.C); }
+    if (c.restoreCCR) bits.push('CCR ← Saved CCR (Z' + s0.sZ + ' N' + s0.sN + ' C' + s0.sC + ')');
+    st.EX2 = {id: e2.id, text: e2.text, detail: bits.length ? bits.join(' · ') : 'passes through'};
+    if (bits.length) say('EX2', e2.text + ': ' + bits.join('; ') + '.', taken ? 'flush' : '');
+    if (taken) say('EX2', 'Mispredict → PC ← RedirTarget = ' + hx(target, 3) + (s0.dyn && e2.pred ? ' (the fall-through, PC field)' : ' (the target, Imm[11:0])') + '. Flush: IF/ID, ID/EX1 and EX1/EX2 are cleared (3 instructions thrown away).', 'flush');
+    s.p3 = {c, result: e2.result, d2: e2.d2, maddr: e2addr, rdst: e2.rdst, rsrc: e2.rsrc, pcf: e2.pcf, id: e2.id, text: e2.text};
+  } else s.p3 = null;
+  Object.assign(x, {e2, taken, actual, target, clr, e2addr, spOld: s0.SP, spNew: s.SP, bhtUpd});
+
+  /* ---- EX1 ---- */
+  const e1 = s0.p1; let ex = null;
+  if (e1) {
+    const c = e1.c;
+    const fwd = (rs, v) => {
+      if (s0.p2 && s0.p2.c.rw1 && s0.p2.rdst === rs) return [1, s0.p2.result];
+      if (s0.p3 && s0.p3.c.rw1 && s0.p3.rdst === rs) return [2, s0.p3.result];
+      if (s0.p4 && s0.p4.c.rw1 && s0.p4.rdst === rs) return [3, wbVal];
+      return [0, v];
+    };
+    const [sa, A] = fwd(e1.rs1, e1.d1), [sb, Bf] = fwd(e1.rs2, e1.d2);
+    const B = c.aluSrc ? e1.imm : Bf;
+    const r = c.alu ? alu(c.alu, A, B) : {r: 0, z: 0, n: 0, c: 0};
+    const result = c.inSel ? s0.IN : r.r;
+    ex = {c, sa, sb, A, Bf, B, r, result, useA: !!c.u1, useB: !!c.u2};
+    const tap = ['the register file', 'EX1/EX2 (FwdA/B = 1)', 'EX2/MEM (= 2)', 'the WB value (= 3)'];
+    const bits = [];
+    if (c.u1) bits.push('A = R' + e1.rs1 + ' = ' + hx(A) + ' from ' + tap[sa]);
+    if (c.u2) bits.push('B = R' + e1.rs2 + ' = ' + hx(Bf) + ' from ' + tap[sb]);
+    if (c.alu) bits.push('ALU ' + c.alu + (c.aluSrc ? ' with Imm ' + hx(B) : '') + ' = ' + hx(r.r));
+    if (c.inSel) bits.push('Result = IN.PORT = ' + hx(s0.IN));
+    if (c.flagEn || c.setc) bits.push(taken ? 'flags NOT written (flushed)' : 'CCR written at the end of EX1');
+    const usedFwd = (c.u1 && sa) || (c.u2 && sb);
+    if (taken) {
+      cell(e1.id, 'E1', 'flush');
+      st.EX1 = {id: e1.id, text: e1.text, detail: 'FLUSHED (wrong path)', flush: 1};
+      say('EX1', e1.text + ' is flushed: EX1/EX2 gets a bubble, and its flags are not written.', 'flush');
+      s.p2 = null;
+    } else {
+      cell(e1.id, 'E1');
+      st.EX1 = {id: e1.id, text: e1.text, detail: bits.join(' · ') || 'passes through', fw: usedFwd};
+      if (bits.length) say('EX1', e1.text + ': ' + bits.join('; ') + '.', usedFwd ? 'fwd' : '');
+      s.p2 = {c, result, d2: Bf, imm12: e1.imm & 0xFFF, rdst: e1.rdst, rsrc: e1.rs1, pcf: e1.pcf, pred: e1.pred, id: e1.id, text: e1.text};
+    }
+  } else s.p2 = null;
+  x.e1 = e1; x.ex = ex;
+
+  /* ---- CCR update (end of EX1) ---- */
+  {
+    let Z = s0.Z, N = s0.N, C = s0.C; const why = [];
+    if (e2 && e2.c.restoreCCR) { Z = s0.sZ; N = s0.sN; C = s0.sC; why.push('restore'); }
+    if (e1 && !taken && ex) {
+      const fe = e1.c.flagEn;
+      if (fe) { if (fe.z) Z = ex.r.z; if (fe.n) N = ex.r.n; if (fe.c) C = ex.r.c; why.push('flags'); }
+      if (e1.c.setc) { C = 1; why.push('setc'); }
+    }
+    if (clr) { if (clr === 'Z') Z = 0; if (clr === 'N') N = 0; if (clr === 'C') C = 0; why.push('clr'); }
+    x.ccrWhy = why; x.ccrBlocked = !!(e1 && taken && (e1.c.flagEn || e1.c.setc));
+    s.Z = Z; s.N = N; s.C = C;
+  }
+
+  /* ---- Decode ---- */
+  // InstrSel is driven only by flip-flops: IR Hold (UseHold) > HW-INT (IF/ID.IntInj) > NOP (Valid = 0) > q
+  const iv = s0.ifid;
+  let src = s0.useHold ? 'hold' : (iv && iv.intInj) ? 'hw' : iv ? 'q' : 'nop';
+  const meta = src === 'hold' ? s0.holdMeta : src === 'nop' ? null : iv;
+  let word = 0, c = null, f = null, stall = null, issued = false, jumpID = false, jumpAny = false, stopNow = false, word1 = false, dtext = '', predT = 0, imm = 0, pcfIssue = 0;
+  const bhtIdx = s0.PC & 15;
+  predT = s0.dyn ? (s0.bht[bhtIdx] >> 1) : 0;
+  if (meta) {
+    word = src === 'hold' ? s0.irHold : src === 'hw' ? HWI : s0.q;
+    f = fld(word); c = control(src === 'hw' ? HWINT_OP : f.op, src === 'hw'); dtext = meta.text;
+    if (!taken) {
+      const checkHaz = !(c.hasImm && s0.immWait);   // no stall can start in the ImmWait cycle
+      if (checkHaz) {
+        const reads = rr => (c.u1 && rr === f.r1) || (c.u2 && rr === f.r2);
+        const ld = [s0.p1, s0.p2].find(p => p && p.c.memRead && p.c.rw1 && reads(p.rdst));
+        const sw = [s0.p1, s0.p2, s0.p3].find(p => p && p.c.rw2 && reads(p.rsrc));
+        if (ld) stall = {kind: 'load', p: ld, reg: ld.rdst, where: ld === s0.p1 ? 'ID/EX1' : 'EX1/EX2'};
+        else if (sw) stall = {kind: 'swap', p: sw, reg: sw.rsrc, where: sw === s0.p1 ? 'ID/EX1' : sw === s0.p2 ? 'EX1/EX2' : 'EX2/MEM'};
+      }
+      if (!stall) {
+        if (c.hasImm && !s0.immWait) word1 = true;
+        else {
+          issued = true; jumpID = !!c.jump; stopNow = !!c.stop;
+          jumpAny = jumpID || !!(c.isJcc && s0.immWait && predT);
+          imm = s0.q;                                     // ID/EX1.Imm is loaded straight from q
+          pcfIssue = iv ? iv.pcf : 0;
+        }
+      }
+    }
+  }
+  const secondWord = !!(meta && !taken && c.hasImm && !s0.immWait);   // HasImm · ¬ImmWait (word 1 in Decode)
+  if (issued) {
+    s.p1 = {c, d1: s.R[f.r1], d2: s.R[f.r2], imm, rdst: f.rd, rs1: f.r1, rs2: f.r2, rsrc: f.r1, pcf: pcfIssue, pred: predT, id: meta.id, text: dtext};
+    cell(meta.id, 'D');
+  } else s.p1 = null;
+  if (meta && taken) cell(meta.id, 'D', 'flush');
+  if (meta && stall) cell(meta.id, 'D', 'stall');
+  if (meta && word1) cell(meta.id, 'D', 'w1');
+
+  /* ---- Fetch: PC control, interrupt injection and the memory port ---- */
+  const stopFlight = [s0.p1, s0.p2, s0.p3, s0.p4].find(p => p && p.c.stop);
+  const stopFetch = stopNow || !!stopFlight || loadPC;
+  const addrSel = memop ? 2 : vecRead ? 1 : 0;
+  const fetchSlot = addrSel === 0 && !stopFetch && !s0.halted;   // the word read at PC is a real fetch
+  let nextPC = s0.PC, pcSrc, pcWrite = 1;
+  if (loadPC) { nextPC = s0.q & 0xFFF; pcSrc = 'load'; }
+  else if (taken) { nextPC = target; pcSrc = 'br'; }
+  else if (jumpAny) { nextPC = s0.q & 0xFFF; pcSrc = 'jump'; }
+  else if (stall || memop || stopFetch || s0.halted || vecRead) { pcSrc = 'hold'; pcWrite = 0; }
+  else { nextPC = (s0.PC + 1) & 0xFFF; pcSrc = 'pc1'; }
+  // IntInj is blocked if JumpAny | Mispredict | LoadPC | 2nd-word fetch | ID stall | StopFetch | Halted
+  const blockWhy = jumpAny ? 'a jump is redirecting PC' : taken ? 'a mispredict is redirecting PC' : loadPC ? 'this is a LoadPC cycle' : secondWord ? 'word 2 of ' + dtext + ' is being fetched'
+    : stall ? 'Decode is stalled' : stopFetch ? 'fetch is stopped (' + (stopNow ? c.name + ' in Decode' : stopFlight ? stopFlight.text + ' in flight' : 'LoadPC') + ')' : s0.halted ? 'the CPU is halted' : '';
+  const inject = !!(s0.intPending && !blockWhy);
+  let holdEn = false, newValid = false;
+  // IR Hold, UseHold and ImmWait flip-flops
+  if (taken) { s.useHold = 0; s.immWait = 0; }
+  else if (stall || word1) {
+    s.useHold = 1;
+    if (src !== 'hold') { holdEn = true; s.irHold = word; s.holdMeta = meta; }
+    s.immWait = word1 && fetchSlot ? 1 : 0;
+  } else { s.useHold = 0; s.immWait = 0; }
+  // IF/ID
+  if (taken) s.ifid = null;
+  else if (stall) s.ifid = s0.ifid;
+  else if (inject) {
+    const a = s0.PC & 0xFFF, id = s.nextId++;
+    s.ifid = {pcf: a, intInj: 1, id, addr: a, text: 'HW-INT (injected)', fetchCycle: cyc};
+    rows.push({id, label: s.ifid.text, addr: a, sub: 1});
+    cell(id, 'F', 'inj');
+  } else if (fetchSlot && !jumpAny) {
+    newValid = true;
+    const a = s0.PC & 0xFFF;
+    if (word1) {   // word 2 of the instruction in Decode: same row, its own line in the chart
+      const id = s.nextId++;
+      s.ifid = {pcf: (a + 1) & 0xFFF, intInj: 0, id, addr: a, text: '↳ word 2', fetchCycle: cyc, w2: 1};
+      rows.push({id, label: '↳ word 2 of ' + dtext + ' (Imm)', addr: a, sub: 1, w2: 1});
+      cell(id, 'F');
+    } else {
+      const id = s.nextId++;
+      s.ifid = {pcf: (a + 1) & 0xFFF, intInj: 0, id, addr: a, text: textAt(s, a), fetchCycle: cyc};
+      rows.push({id, label: s.ifid.text, addr: a});
+      cell(id, 'F');
+    }
+  } else s.ifid = null;
+  // a fetch that happened but is thrown away by JumpAny or Mispredict
+  const wrong = fetchSlot && !inject && (taken || jumpAny);
+  if (wrong) { const a = s0.PC & 0xFFF, id = s.nextId++; rows.push({id, label: textAt(s, a), addr: a, wrong: 1}); cell(id, 'F', 'flush'); }
+  // the memory itself
+  let ramAddr, ramOp;
+  if (addrSel === 2) { ramAddr = memAddr; ramOp = memWrite ? 'write' : 'read'; }
+  else if (addrSel === 1) { ramAddr = vecAddr; ramOp = 'vec'; }
+  else { ramAddr = s0.PC & 0xFFF; ramOp = fetchSlot && !stall ? 'fetch' : 'idle'; }
+  if (ramOp === 'read') { s.q = s0.mem[ramAddr]; s.qWhat = 'data M[' + hx(ramAddr, 3) + ']'; s.qKind = 'data'; }
+  else if (ramOp === 'write') { s.q = s0.mem[ramAddr]; s.qWhat = '(write cycle: q not used)'; s.qKind = 'none'; }
+  else if (ramOp === 'vec') { s.q = s0.mem[ramAddr]; s.qWhat = 'vector M[' + ramAddr + ']'; s.qKind = 'vec'; }
+  else { s.q = s.mem[ramAddr]; s.qWhat = (ramOp === 'fetch' ? (word1 ? 'word 2 M[' : 'instruction M[') : 'unused word M[') + hx(ramAddr, 3) + ']'; s.qKind = ramOp === 'fetch' ? 'instr' : 'none'; }
+  s.vecLoad = vecRead ? 1 : 0;
+  s.PC = nextPC & 0xFFF;
+  if (e2 && e2.c.hw) s.intPending = 0;               // the INTR flag clears when the HW-INT passes EX2
+  if (intrIn && !s0.halted) s.intPending = 1;
+
+  /* ---- log for Decode and Fetch ---- */
+  {
+    const srcTxt = {q: 'q (the fetched word)', hold: 'IR Hold', hw: 'the HW-INT constant (00111)', nop: 'NOP'}[src];
+    let d;
+    if (!meta) d = 'IF/ID Valid = 0, so InstrSel feeds a NOP (bubble)';
+    else if (taken) d = 'FLUSHED (wrong path)';
+    else if (stall) d = (stall.kind === 'load' ? 'LOAD-USE STALL: ' + stall.p.text + ' (in ' + stall.where + ') loads R' + stall.reg + ', whose data only exists in its WB cycle'
+      : 'SWAP STALL: ' + stall.p.text + ' (in ' + stall.where + ') writes R' + stall.reg + ' through write port 2, which is not forwarded') + '. PC and IF/ID hold, a bubble goes to EX1' + (holdEn ? ', and IR Hold copies q' : ' (instruction kept in IR Hold)');
+    else if (word1) d = 'word 1 of a 2-word instruction (HasImm): a bubble goes to EX1, ' + (holdEn ? 'IR Hold copies it, ' : 'it stays in IR Hold, ') + (fetchSlot ? 'PC keeps running and word 2 is fetched now (ImmWait ← 1)' : 'but word 2 cannot be fetched this cycle (' + (memop ? 'memory busy' : 'no fetch') + '), so it tries again');
+    else d = 'decoded from ' + srcTxt + (c.hasImm ? ', with Imm = q = word 2 = ' + hx(imm) : '') + (jumpID ? '. JumpID: PC ← q[11:0] = ' + hx(imm & 0xFFF, 3) + ' (1 bubble)' : '') +
+      (c.isJcc ? (s0.dyn ? '. BHT[' + bhtIdx + '] = ' + s0.bht[bhtIdx].toString(2).padStart(2, '0') + ' → predict ' + (predT ? 'TAKEN: JumpAny, PC ← ' + hx(imm & 0xFFF, 3) : 'not taken') : '. Static prediction: not taken') : '') +
+      (stopNow ? '. ' + c.name + ' stops fetch' : '');
+    st.ID = {id: meta ? meta.id : null, text: meta ? dtext : '—', detail: d, kind: taken && meta ? 'flush' : stall ? 'stall' : word1 ? 'w1' : src === 'hw' ? 'int' : '', flush: !!(taken && meta), src};
+    if (meta && taken) say('ID', dtext + ' is flushed (wrong path).', 'flush');
+    else if (stall) say('ID', d + '.', 'stall');
+    else if (word1) say('ID', dtext + ': ' + d + '.', 'stall');
+    else if (issued) {
+      const rd = []; if (c.u1) rd.push('R' + f.r1 + ' = ' + hx(s.R[f.r1])); if (c.u2) rd.push('R' + f.r2 + ' = ' + hx(s.R[f.r2]));
+      say('ID', dtext + ': ' + d + '. ' + (rd.length ? 'Register file read: ' + rd.join(', ') + '.' : 'No register operands.'), src === 'hw' ? 'int' : jumpAny ? 'pc' : stopNow ? 'freeze' : src === 'hold' ? 'stall' : '');
+    }
+  }
+  if (inject) say('IF', 'Interrupt injected: IF/ID gets IntInj = 1 and PC field = PC = ' + hx(s0.PC, 3) + ', so the instruction there runs after RTI.', 'int');
+  if (intrIn) say('IF', s0.halted ? 'INTR.IN is high, but the CPU is halted: ignored.' : 'INTR.IN is high: the INTR flag ← 1. It is injected at the next cycle that is not blocked.', 'int');
+  const stopWhy = s0.halted ? 'the CPU is halted' : loadPC ? 'this is a LoadPC cycle' : stopNow ? c.name + ' in Decode stops fetch' : stopFlight ? stopFlight.text + ' is still in flight' : '';
+  const srcName = {load: 'LoadPC ← q[11:0]', br: 'RedirTarget (Mispredict)', jump: 'JTarget = q[11:0] (JumpAny)', hold: 'hold (PCWrite = 0)', pc1: 'PC + 1'}[pcSrc];
+  if (addrSel === 2) say('IF', 'No fetch: the memory is busy with the Memory stage. PC stays ' + hx(s0.PC, 3) + (pcSrc !== 'hold' ? ', then PC ← ' + hx(s.PC, 3) + ' (' + srcName + ')' : '') + '.', 'struct');
+  else if (addrSel === 1) say('IF', 'Vector read: the memory reads M[' + vecAddr + '] (' + (vecSel === 'hw' ? 'hardware interrupt' : 'INT ' + (vecAddr - 2)) + '). LoadPC follows next cycle.', 'pc');
+  else if (!fetchSlot) say('IF', 'Fetch stopped: ' + stopWhy + '. ' + (pcSrc === 'hold' ? 'PC holds.' : 'PC ← ' + hx(s.PC, 3) + ' (' + srcName + ').'), pcSrc === 'load' ? 'pc' : 'freeze');
+  else if (stall) say('IF', 'Decode is stalled: PC holds at ' + hx(s0.PC, 3) + ' and IF/ID keeps its value.', 'stall');
+  else if (pcSrc !== 'pc1') say('IF', 'Fetch M[' + hx(s0.PC, 3) + ']' + (wrong ? ' — wrong path, IF/ID Valid ← 0' : '') + '. PC ← ' + hx(s.PC, 3) + ' (' + srcName + ').', 'pc');
+  st.IF = {addr: ramAddr, op: ramOp, src: srcName, text: ramOp === 'fetch' ? (inject ? 'HW-INT (injected)' : word1 ? '↳ word 2 of ' + dtext : textAt(s0, ramAddr)) : '—', wrong, inject, stopWhy, w2: word1 && ramOp === 'fetch'};
+  Object.assign(x, {iv, meta, src, word, f, dc: c, stall, issued, jumpID, jumpAny, stopNow, word1, secondWord, predT, bhtIdx, imm, flushedD: !!(meta && taken),
+    stopped: !fetchSlot, stopWhy, stopFlight, addrSel, fetchOK: fetchSlot, nextPC: s.PC, pcSrc, pcWrite, inject, blockWhy, holdEn, newValid, ramAddr, ramOp, pc: s0.PC,
+    pendingAfter: s.intPending, wrong, useHoldNext: s.useHold, immWaitNext: s.immWait, immWait0: s0.immWait, useHold0: s0.useHold});
+  return {s, log, st, cells, rows, x};
+}
+/* ===== CORE END ===== */
+
+const V = `.org 0
+.word main      ; M[0]: reset vector
+.word isr       ; M[1]: hardware interrupt
+.word int0      ; M[2]: INT 0
+.word int1      ; M[3]: INT 1
+`;
+const S = [
+{key:'basic', title:'Reset and a hazard-free run', what:"Out of reset the memory has already read M[0]; in cycle 1 LoadPC copies it into PC and the first word is fetched in cycle 2. LDM is a 2-word instruction: in its first Decode cycle (D1) word 1 waits in IR Hold, a bubble goes to EX1 and word 2 is fetched; next cycle it issues with Imm = q. INC, NOT and ADD are one word and issue in their first Decode cycle.", inPort:0, intAt:[],
+code:V+`.org 0x10
+main: LDM R1, 5    ; 2 words: word 2 holds the 5
+LDM R2, 7
+INC R5
+NOT R6
+ADD R3, R1, R2
+OUT R3
+HLT
+isr: RTI
+int0: RTI
+int1: RTI`},
+{key:'twoword', title:'Two-word instructions and IR Hold', what:"Every instruction with an immediate takes two memory words. Watch IR Hold and the ImmWait pill: on word 1 HoldEn copies q, ImmWait is set and PC keeps running; in the ImmWait cycle Decode reads IR Hold and takes Imm straight from q, which now holds word 2. Each 2-word instruction costs one bubble.", inPort:0, intAt:[],
+code:V+`.org 0x10
+main: INC R1
+IADD R2, R1, 100   ; word 1 waits in IR Hold while word 2 is fetched
+INC R3
+SHL R2, 2
+LDM R4, 0xBEEF
+HLT
+isr: RTI
+int0: RTI
+int1: RTI`},
+{key:'forward', title:'Forwarding: all three taps', what:"ADD produces R1. SUB, AND and MOV read it from EX1/EX2 (FwdA = 1), EX2/MEM (= 2) and the WB value (= 3). OUT, four instructions later, reads it from the register file, which writes in the first half of the cycle and reads in the second.", inPort:0, intAt:[],
+code:V+`.org 0x10
+main: LDM R2, 3
+LDM R3, 4
+NOP
+NOP
+ADD R1, R2, R3   ; R1 = 7
+SUB R4, R1, R2   ; R1 from EX1/EX2  (FwdA = 1)
+AND R5, R1, R3   ; R1 from EX2/MEM  (FwdA = 2)
+MOV R6, R1       ; R1 from the WB value (FwdA = 3)
+NOT R7           ; (no dependency)
+OUT R1           ; R1 from the register file
+HLT
+isr: RTI
+int0: RTI
+int1: RTI`},
+{key:'loaduse', title:'Load-use stall', what:"Load data only exists on q in the load's WB cycle. ADD right behind the first LDD stalls 2 cycles; ADD one instruction after the second LDD stalls 1 cycle. IR Hold keeps the stalled instruction while q changes. Each LDD also takes the memory port in its MEM cycle, which costs one more fetch slot.", inPort:0, intAt:[],
+code:V+`.org 0x10
+main: LDM R2, 0x40
+LDD R1, 0(R2)    ; R1 = M[0x40] = 21
+ADD R3, R1, R1   ; right behind the load
+LDD R4, 1(R2)    ; R4 = M[0x41] = 100
+NOT R6
+ADD R5, R4, R4   ; one instruction later
+HLT
+isr: RTI
+int0: RTI
+int1: RTI
+.org 0x40
+.word 21
+.word 100`},
+{key:'struct', title:'Structural hazard: one memory port', what:"STD and LDD use the single memory port in their MEM cycle. MemOp holds PC and clears IF/ID Valid, so Decode sees one bubble, and the same PC is fetched again next cycle.", inPort:0, intAt:[],
+code:V+`.org 0x10
+main: LDM R1, 0x55
+LDM R2, 0x40
+STD R1, 2(R2)    ; M[0x42] = 0x55
+INC R3
+INC R4
+INC R5
+LDD R7, 2(R2)    ; reads it back
+INC R6
+HLT
+isr: RTI
+int0: RTI
+int1: RTI`},
+{key:'branch', title:'JZ: taken, then not taken', what:"CMP sets Z = 1 at the end of EX1. JZ is resolved in EX2. It was predicted not taken (static, or a fresh BHT counter), so this is a mispredict: IF/ID, ID/EX1 and EX1/EX2 are flushed (3 bubbles), PC ← target and ClrFlag clears Z. The second JZ sees Z = 0: the prediction is right and nothing is lost.", inPort:0, intAt:[],
+code:V+`.org 0x10
+main: LDM R1, 5
+LDM R2, 5
+CMP R1, R2       ; Z = 1
+JZ equal         ; taken, Z cleared
+INC R3           ; wrong path
+INC R4           ; wrong path
+LDM R7, 0xBAD    ; wrong path
+equal: JZ never  ; Z is 0 now: not taken
+LDM R6, 1
+HLT
+never: LDM R7, 0xBAD
+HLT
+isr: RTI
+int0: RTI
+int1: RTI`},
+{key:'dyn', title:'A loop: static vs dynamic prediction', what:"This scenario switches DYN_PRED on; switch it off to compare. Static: each of the 7 taken JN is a mispredict (3 bubbles): 74 cycles. Dynamic: the counter at PC[3:0] starts at 01, so the first JN is mispredicted; after that it says taken and JN jumps in its ImmWait cycle like a JMP (1 bubble). The last JN falls through, a mispredict from the taken side, so PC ← its PC field: 65 cycles.", inPort:0, intAt:[], dyn:1,
+code:V+`.org 0x10
+main: LDM R1, 0
+IADD R1, R1, -8  ; R1 = -8
+loop: INC R3
+IADD R1, R1, 1   ; N = 1 while R1 < 0
+JN loop          ; taken 7 times, then falls through
+OUT R3
+HLT
+isr: RTI
+int0: RTI
+int1: RTI`},
+{key:'call', title:'CALL and RET', what:"CALL is 2 words and jumps in its ImmWait cycle (JumpID), so one fetched word is thrown away; in MEM it pushes its PC field, the address after word 2. RET pops it (SP + 1, then read) and LoadPC copies q into PC in its WB cycle. Fetch is stopped while RET is in flight: 5 lost slots.", inPort:0, intAt:[],
+code:V+`.org 0x10
+main: LDM R1, 1
+CALL sub         ; pushes the address after its word 2
+INC R1           ; runs after the return
+OUT R1
+HLT
+sub: IADD R1, R1, 10
+RET
+isr: RTI
+int0: RTI
+int1: RTI`},
+{key:'stack', title:'PUSH and POP', what:"PUSH writes at SP, then SP − 1. POP does SP + 1 and reads there. The stored value comes through forwarding mux B. Each memory access also costs a fetch slot.", inPort:0, intAt:[],
+code:V+`.org 0x10
+main: LDM R1, 0x11
+LDM R2, 0x22
+PUSH R1          ; M[4095] = 0x11, SP = 4094
+PUSH R2          ; M[4094] = 0x22, SP = 4093
+POP R3           ; R3 = 0x22
+POP R4           ; R4 = 0x11
+ADD R5, R3, R4   ; needs R4 from the POP
+HLT
+isr: RTI
+int0: RTI
+int1: RTI`},
+{key:'swap', title:'SWAP with two write ports', what:"SWAP writes two registers in its WB cycle (two write ports). Its first write (R1) is forwarded like any result; its second (R2, through Rsrcidx) is not, so SUB, which reads R2, stalls 3 cycles until SWAP reaches WB.", inPort:0, intAt:[],
+code:V+`.org 0x10
+main: LDM R2, 9
+LDM R1, 5
+SWAP R1, R2      ; R1 = 9, R2 = 5
+SUB R3, R1, R2   ; R2 comes from write port 2: stall
+OUT R3
+HLT
+isr: RTI
+int0: RTI
+int1: RTI`},
+{key:'io', title:'IN and OUT', what:"IN takes IN.PORT in EX1 through the InSel mux, so it forwards like any ALU result. OUT only writes OUT.PORT in WB, so a flushed OUT can never reach the pins.", inPort:0x1234, intAt:[],
+code:V+`.org 0x10
+main: IN R1          ; IN.PORT = 0x1234
+INC R1           ; forwarded from EX1/EX2
+OUT R1           ; OUT.PORT = 0x1235 in WB
+HLT
+isr: RTI
+int0: RTI
+int1: RTI`},
+{key:'int', title:'INT instruction and RTI', what:"INT 1 is 2 words and stops fetch in its ImmWait cycle. In EX2 it saves the flags; in MEM it pushes the address after its word 2. In WB it raises VecRead (the memory reads M[2 + 1] = M[3]) and LoadPC follows one cycle later because the read is synchronous. RTI restores the flags, so the JZ after INT still sees Z = 1.", inPort:0, intAt:[],
+code:V+`.org 0x10
+main: LDM R1, 3
+SUB R2, R1, R1   ; Z = 1
+INT 1            ; pushes the address after its word 2, PC = M[3]
+JZ ok            ; flags restored by RTI: taken
+LDM R7, 0xBAD
+HLT
+ok: LDM R6, 1
+HLT
+isr: RTI
+int0: RTI
+int1: LDM R5, 0x77
+INC R5           ; Z = 0 inside the handler
+RTI`},
+{key:'hwint', title:'Hardware interrupt (INTR.IN)', what:"INTR.IN goes high in cycle 6. In the next cycle that nothing blocks, the interrupt is injected: IF/ID gets IntInj = 1 and PC field = PC, InstrSel feeds the HW-INT pseudo-instruction (opcode 00111), and the address of the replaced instruction is pushed. The handler runs from M[1]; RTI resumes the replaced instruction.", inPort:0, intAt:[6],
+code:V+`.org 0x10
+main: INC R1
+INC R2
+INC R3
+INC R4
+INC R5
+INC R6
+INC R1
+INC R2
+HLT
+isr: LDM R7, 0xEE
+RTI
+int0: RTI
+int1: RTI`},
+{key:'intbranch', title:'Interrupt meets a mispredicted branch', what:"The corner case the design guards against. INTR.IN goes high in cycle 8, right after JZ issued, and the HW-INT is injected behind it. JZ was predicted not taken but is taken, so the mispredict flushes the HW-INT. The INTR flag only clears when the HW-INT passes EX2, so it is injected again at the branch target, and the target address is what gets pushed.", inPort:0, intAt:[8],
+code:V+`.org 0x10
+main: LDM R1, 1
+SUB R1, R1, R1   ; Z = 1
+NOP
+JZ target        ; predicted not taken, actually taken
+INC R2           ; wrong path
+INC R3           ; wrong path
+HLT
+target: LDM R4, 4
+LDM R5, 5
+HLT
+isr: LDM R7, 0xEE
+RTI
+int0: RTI
+int1: RTI`},
+{key:'flags', title:'Flags, shifts and JC', what:"CCR is written at the end of EX1. SHL sets C to the last bit shifted out; NOT and AND set only Z and N; INC can carry; SHR leaves C alone; SETC forces C = 1; JC then jumps and ClrFlag clears C.", inPort:0, intAt:[],
+code:V+`.org 0x10
+main: LDM R1, 0xC000
+SHL R1, 16       ; R1 = 0xC0000000, N = 1, C = 0
+SHL R1, 1        ; R1 = 0x80000000, C = 1 (bit shifted out)
+NOT R2           ; R2 = 0xFFFFFFFF, N = 1
+INC R2           ; R2 = 0, Z = 1, C = 1
+SHR R1, 31       ; R1 = 1
+SETC             ; C = 1
+JC done          ; taken, C cleared
+LDM R7, 0xBAD
+done: HLT
+isr: RTI
+int0: RTI
+int1: RTI`},
+{key:'halt', title:'HLT', what:"HLT in Decode only stops fetch. The halt flip-flop is set when HLT reaches WB, so a wrong-path HLT would still be flushed. Older instructions drain and complete normally.", inPort:0, intAt:[],
+code:V+`.org 0x10
+main: LDM R1, 1
+LDM R2, 2
+HLT
+LDM R3, 3        ; never executed
+isr: RTI
+int0: RTI
+int1: RTI`}
+];
+
+/* ===== schematic v7: every component and every signal, with where it comes from and why it matters ===== */
+const STAGES = [['IF', 'Fetch', 0, 470], ['ID', 'Decode', 496, 900], ['EX1', 'Execute 1', 926, 1360], ['EX2', 'Execute 2', 1386, 1780], ['MEM', 'Memory', 1806, 2120], ['WB', 'Write-back', 2146, 2470]];
+const BARS = [['ifid', 'IF/ID', 470], ['idex', 'ID/EX1', 900], ['exex', 'EX1/EX2', 1360], ['exmem', 'EX2/MEM', 1780], ['memwb', 'MEM/WB', 2120]];
+const BARFIELDS = {
+  ifid: ['WB'.slice(0, 0)], idex: ['WB', 'M', 'EX2', 'EX1'], exex: ['WB', 'M', 'EX2'], exmem: ['WB', 'M'], memwb: ['WB']};
+const COMPS = [
+  // ---------- Fetch ----------
+  {id: 'rstin', kind: 'pin', x: 56, y: 742, w: 48, h: 16, title: 'RESET.IN', name: 'RESET.IN pin', stage: 'IF',
+    role: 'The chip\'s reset input. While it is high everything is cleared, and the CPU reads its starting address from memory word M[0]. Without it the CPU would start from a random state.'},
+  {id: 'intrin', kind: 'pin', x: 88, y: 766, w: 46, h: 16, title: 'INTR.IN', name: 'INTR.IN pin', stage: 'IF',
+    role: 'An outside device raises this wire to ask for attention (a hardware interrupt). The CPU then pauses the program safely, runs the handler stored at M[1], and comes back.'},
+  {id: 'irc', kind: 'box', x: 60, y: 580, w: 160, h: 90, title: 'Int / Reset / Halt', lines: ['INTR flag · Halt FF', 'HW-INT in flight'], live: 1, name: 'Int / Reset / Halt control', stage: 'IF',
+    role: 'The "special events" desk. It keeps the INTR flag until the interrupt can be injected safely (and injects it again if a mispredict flushed it), runs the reset sequence, and keeps the CPU stopped after HLT. IntInj is blocked in any cycle with JumpAny, Mispredict, LoadPC, a word-2 fetch, a Decode stall, StopFetch or halt, so the saved return address is never stale or on the wrong path.'},
+  {id: 'pcc', kind: 'box', x: 60, y: 150, w: 190, h: 160, title: 'PC Control', lines: ['1 Reset   2 LoadPC', '3 Mispredict (EX2)', '4 JumpAny (ID)', '5 hold   6 PC + 1'], live: 4, name: 'PC control', stage: 'IF',
+    role: 'Decides which address is fetched next, with a fixed priority so that the oldest instruction always wins: reset, LoadPC (RET/RTI/vector), a mispredict found in EX2, a jump found in Decode (JumpAny = JumpID + IsJcc · ImmWait · PredT), hold (stall, StopFetch, memory busy, halted), or simply PC + 1. It also clears IF/ID Valid when it jumps.'},
+  {id: 'pcmux', kind: 'mux', x: 290, y: 330, w: 30, h: 140, ins: [[345, '0'], [375, '1'], [405, '2'], [455, '3']], name: 'PC mux', stage: 'IF',
+    role: 'The switch PC control steers. Four candidate addresses arrive: PC + 1, JTarget = q[11:0] (a jump in Decode), RedirTarget (a mispredict in EX2) and q[11:0] (LoadPC). PCSrc picks one.'},
+  {id: 'pc', kind: 'box', x: 340, y: 380, w: 50, h: 40, title: 'PC', live: 0, name: 'PC register', stage: 'IF',
+    role: 'Holds the address being fetched right now. The memory is addressed straight from this register, so the instruction at PC appears on q one clock later, lined up with its IF/ID entry.'},
+  {id: 'inc', kind: 'box', x: 340, y: 320, w: 50, h: 30, title: '+1', name: '+1 adder', stage: 'IF',
+    role: 'Adds one to PC: the address of the next instruction in order, which is where the program goes most of the time. The same value is the return address CALL and INT save.'},
+  {id: 'pfmux', kind: 'mux', x: 440, y: 250, w: 20, h: 50, ins: [[262, '0'], [287, '1']], name: 'PC-field mux', stage: 'IF',
+    role: 'Chooses the address stored with the instruction in IF/ID: normally PC + 1, but PC itself when a hardware interrupt is injected, so the replaced instruction is the one that runs after RTI. For a 2-word instruction the PC field is captured with word 2, so it is A + 2: the return address of CALL/INT and the fall-through address of JZ/JN/JC.'},
+  {id: 'vec', kind: 'box', x: 300, y: 960, w: 190, h: 62, title: 'Vector Address', lines: ['Rst 0 · HW 1 · INT 2+idx'], live: 1, name: 'Vector address', stage: 'IF',
+    role: 'Works out which entry of the small table at the start of memory to read: 0 for reset, 1 for a hardware interrupt, 2 or 3 for INT 0 / INT 1. That entry holds the address to jump to.'},
+  {id: 'amux', kind: 'mux', x: 560, y: 960, w: 26, h: 90, ins: [[975, '0'], [1005, '1'], [1035, '2']], name: 'Memory address mux', stage: 'IF',
+    role: 'There is only one memory for instructions and data, with one address input. This switch gives it to fetch (PC), to a vector read, or to the Memory stage.'},
+  {id: 'asl', kind: 'box', x: 300, y: 1105, w: 220, h: 72, title: 'Address Sel Logic', lines: ['MemOp = MemRead | MemWrite', 'MemOp ? 2 : VecRead ? 1 : 0'], live: 2, name: 'Address select logic', stage: 'IF',
+    role: 'Settles who uses the memory: a load or store in the Memory stage first, then a vector read, otherwise fetch. Giving loads and stores priority is how the structural hazard (one memory, two users) is resolved.'},
+  {id: 'ram', kind: 'box', x: 640, y: 940, w: 320, h: 130, title: 'Von Neumann Memory · 4K × 32 (M10K)', lines: ['sync read: q valid 1 cycle later', 'M[0] reset · M[1] INTR · M[2..3] INT 0/1'], live: 2, name: 'Memory (M10K)', stage: 'IF',
+    role: '4096 words holding the program, the data, the vector table and the stack. A read is synchronous: the word appears on q one clock after the address. q is the instruction register for Decode, the immediate (word 2) of a 2-word instruction, the jump target, the load data for WB, and the new PC after a vector read or RET.'},
+  {id: 'bht', kind: 'box', x: 290, y: 722, w: 120, h: 78, title: 'BHT', lines: ['16 × 2-bit ctrs', 'PredT = ctr[1]'], live: 2, name: 'Branch History Table (BHT)', stage: 'IF', pred: 1, reg: 1,
+    role: 'The dynamic predictor (bonus, generic DYN_PRED). Read every cycle with PC[3:0]. In the ImmWait cycle of a JZ/JN/JC, PC = A + 2 (the branch\'s own PC field) and q holds the target, so the prediction and the target are ready together and a predicted-taken branch jumps like a JMP. The counter at the same index is updated from EX2. With DYN_PRED = false the table is removed and PredT = Pred = 0.'},
+  // ---------- Decode ----------
+  {id: 'knop', kind: 'const', x: 499, y: 333, w: 24, h: 14, title: 'NOP', name: 'NOP constant', stage: 'ID',
+    role: 'An instruction that does nothing. Decode gets it when IF/ID is not valid, so an empty slot (a bubble) moves down the pipe instead of garbage.'},
+  {id: 'khw', kind: 'const', x: 499, y: 358, w: 24, h: 14, title: 'HWI', name: 'HW-INT constant (00111)', stage: 'ID',
+    role: 'The HW-INT pseudo-instruction, opcode 00111, all register fields 0, one word. When an interrupt has been injected (IntInj = 1), Decode works on this instead of the fetched word. It behaves like INT with vector 1 and pushes PC.'},
+  {id: 'isel', kind: 'mux', x: 528, y: 300, w: 22, h: 105, ins: [[315, '0'], [340, '1'], [365, '2'], [390, '3']], name: 'InstrSel mux', stage: 'ID',
+    role: 'Chooses what Decode works on, with priority IR Hold > HW-INT > NOP > q. Its select comes only from flip-flops (UseHold, IntInj, Valid), never from this cycle\'s stall, so there is no combinational loop.'},
+  {id: 'irh', kind: 'box', x: 500, y: 440, w: 50, h: 30, title: 'IR Hold', name: 'IR Hold register', stage: 'ID', reg: 1,
+    role: 'A 32-bit copy of the instruction in Decode. q changes every cycle, so IR Hold keeps word 1 of a 2-word instruction while word 2 is fetched, and any instruction that stalls. HoldEn loads it only while InstrSel = q, so word 2 never overwrites word 1; UseHold makes Decode read it up to the cycle the instruction issues.'},
+  {id: 'cu', kind: 'box', x: 610, y: 72, w: 140, h: 44, title: 'Control Unit', live: 0, name: 'Control unit', stage: 'ID', ctl: 1,
+    role: 'Reads the 5-bit opcode and produces the 29-bit control word (EX1 10, EX2 9, MEM 3, WB 7) plus Decode-only signals: HasImm (2-word), UsesRs1/UsesRs2 (which registers are really read), StopFetch (RET, RTI, INT, HW-INT, HLT), JumpID (JMP/CALL) and IsJcc. It drives AluOp directly; there is no separate ALU control.'},
+  {id: 'hdu', kind: 'box', x: 600, y: 150, w: 205, h: 72, title: 'Hazard Detection Unit', live: 0, name: 'Hazard detection unit', stage: 'ID', ctl: 1, hz: 1,
+    role: 'The pipeline\'s traffic officer, with the ImmWait and UseHold flip-flops. It stalls an instruction that would read a value too early (load-use, SWAP\'s second write, only for registers it really reads), runs the 2-word sequence (bubble on word 1, ImmWait, issue with Imm = q), stops fetch while a RET/RTI/INT/HLT is in flight, and turns a busy memory into a NOP. A mispredict clears ImmWait and UseHold.'},
+  {id: 'kzero', kind: 'const', x: 754, y: 103, w: 14, h: 14, title: '0', name: 'Zero control word', stage: 'ID',
+    role: 'An all-zero control word. Choosing it turns the slot into a bubble that changes nothing.'},
+  {id: 'bmux', kind: 'mux', x: 790, y: 68, w: 22, h: 56, ins: [[82, '0'], [110, '1']], name: 'Bubble mux', stage: 'ID',
+    role: 'Passes the control word into ID/EX1, or replaces it with zeros when the hazard unit says the instruction must not go on yet.'},
+  {id: 'rf', kind: 'rf', x: 640, y: 280, w: 180, h: 190, title: 'Register File', lines: ['R0 – R7 (8 × 32)'], live: 1, name: 'Register file', stage: 'ID', reg: 1,
+    role: 'R0–R7, the CPU\'s eight working registers. Two can be read at once and two written at once (the second write port is for SWAP). Writes happen in the first half of the clock and reads in the second, so a value written in WB is already visible to Decode in the same cycle.'},
+  // ---------- Execute 1 ----------
+  {id: 'fu', kind: 'box', x: 1000, y: 62, w: 140, h: 42, title: 'Forwarding Unit', live: 0, name: 'Forwarding unit', stage: 'EX1', ctl: 1,
+    role: 'Checks whether a register the EX1 instruction needs is still being produced further down the pipe. If so, it takes the new value from there instead of the stale register-file copy, so the program does not have to wait.'},
+  {id: 'fa', kind: 'mux', x: 1020, y: 290, w: 26, h: 105, ins: [[305, '0'], [330, '1'], [355, '2'], [380, '3']], name: 'Forwarding mux A', stage: 'EX1',
+    role: 'Picks operand A: the value read in Decode, or a newer one from EX1/EX2, EX2/MEM or Write-back.'},
+  {id: 'fb', kind: 'mux', x: 1020, y: 420, w: 26, h: 100, ins: [[432, '0'], [456, '1'], [480, '2'], [504, '3']], name: 'Forwarding mux B', stage: 'EX1',
+    role: 'Picks operand B the same way. Its output is also the data a store writes (PUSH, STD) and SWAP\'s second value.'},
+  {id: 'asrc', kind: 'mux', x: 1100, y: 450, w: 22, h: 60, ins: [[468, '0'], [498, '1']], name: 'AluSrc mux', stage: 'EX1',
+    role: 'Feeds the ALU\'s B input with either the register operand or the number written in the instruction (the immediate).'},
+  {id: 'alu', kind: 'alu', x: 1140, y: 275, w: 110, h: 225, title: 'ALU', live: 0, name: 'ALU', stage: 'EX1',
+    role: 'Does the actual work: ADD, SUB, AND, NOT, INC, shifts, or passing a value through (9 operations). It also reports whether the result is zero (Z), negative (N) or carried out (C).'},
+  {id: 'inport', kind: 'pin', x: 1296, y: 432, w: 52, h: 16, title: 'IN.PORT', name: 'IN.PORT pins', stage: 'EX1',
+    role: '32 input wires from the outside world. The IN instruction copies them into a register.'},
+  {id: 'rmux', kind: 'mux', x: 1270, y: 360, w: 22, h: 60, ins: [[375, '0'], [405, '1']], name: 'Result mux', stage: 'EX1',
+    role: 'Chooses this stage\'s result: the ALU output, or the IN.PORT pins for an IN instruction.'},
+  {id: 'ccru', kind: 'box', x: 1150, y: 630, w: 130, h: 60, title: 'CCR update', lines: ['FlagEn · SETC', 'ClrFlag · restore'], name: 'CCR update logic', stage: 'EX1',
+    role: 'Decides the new flags at the end of EX1: from the ALU (only the flags this instruction may change), SETC, a jump clearing the flag it used, or RTI restoring them. An instruction being flushed is not allowed to touch the flags.'},
+  {id: 'ccr', kind: 'box', x: 1295, y: 640, w: 50, h: 40, title: 'CCR', live: 0, name: 'CCR (flags)', stage: 'EX1', reg: 1,
+    role: 'The condition flags: Z (result was zero), N (negative), C (carry). JZ, JN and JC decide by reading them.'},
+  // ---------- Execute 2 ----------
+  {id: 'bu', kind: 'box', x: 1450, y: 160, w: 150, h: 72, title: 'Branch Unit', lines: ['Actual = flag[Cond]', 'Mispredict · ClrFlag'], live: 2, name: 'Branch unit', stage: 'EX2', ctl: 1,
+    role: 'Resolves JZ/JN/JC in EX2. Actual = the flag selected by Cond. Mispredict = IsJcc · (Actual ≠ Pred) redirects PC to RedirTarget and flushes the three younger instructions; ClrFlag = IsJcc · Actual clears the tested flag. With DYN_PRED it also sends the outcome back to the BHT. Every output is gated by IsJcc.'},
+  {id: 'rmx', kind: 'hmux', x: 1391, y: 66, w: 28, h: 22, ins: [[1400, '1'], [1410, '0']], name: 'Redirect-target mux', stage: 'EX2', pred: 1,
+    role: 'Chooses where a mispredicted branch sends PC: its target Imm[11:0] if it was predicted not taken, or its fall-through (PC field = A + 2) if it was predicted taken. Pred alone is the select. With DYN_PRED = false it always passes Imm[11:0] and synthesis removes it.'},
+  {id: 'sp', kind: 'box', x: 1450, y: 290, w: 60, h: 36, title: 'SP', live: 0, name: 'Stack pointer (SP)', stage: 'EX2', reg: 1,
+    role: 'Points at the next free stack slot. It starts at 4095, the top of memory, and the stack grows downward.'},
+  {id: 'spu', kind: 'box', x: 1540, y: 290, w: 70, h: 36, title: 'SP ± 1', name: 'SP ± 1 adder', stage: 'EX2',
+    role: 'Subtracts one for a push and adds one for a pop. SP + 1 is also the address a pop reads.'},
+  {id: 'addr', kind: 'box', x: 1450, y: 440, w: 90, h: 40, title: 'Rs + Offset', name: 'Address adder', stage: 'EX2',
+    role: 'Computes the address for LDD/STD: the base register plus the offset written in the instruction.'},
+  {id: 'asmux', kind: 'mux', x: 1650, y: 445, w: 24, h: 75, ins: [[460, '0'], [482, '1'], [505, '2']], name: 'AddrSrc mux', stage: 'EX2',
+    role: 'Picks the memory address for this instruction: base + offset, the current SP (push), or SP + 1 (pop).'},
+  {id: 'sccr', kind: 'box', x: 1450, y: 620, w: 80, h: 34, title: 'Saved CCR', live: 0, name: 'Saved CCR', stage: 'EX2', reg: 1,
+    role: 'A safe copy of the flags. INT and hardware interrupts save them here and RTI puts them back, so the interrupted program never notices the handler changed them.'},
+  // ---------- Memory ----------
+  {id: 'ssel', kind: 'mux', x: 1880, y: 590, w: 24, h: 60, ins: [[605, '0'], [632, '1']], name: 'StoreSel mux', stage: 'MEM',
+    role: 'Chooses what gets written to memory: a register value (PUSH, STD) or the return address (CALL, INT).'},
+  // ---------- Write-back ----------
+  {id: 'wbmux', kind: 'mux', x: 2200, y: 375, w: 24, h: 60, ins: [[390, '0'], [415, '1']], name: 'WB mux (MtoR)', stage: 'WB',
+    role: 'Chooses the value written to the register: the computed result, or the word that just came out of memory (for loads).'},
+  {id: 'outp', kind: 'box', x: 2300, y: 470, w: 90, h: 40, title: 'OUT.PORT', live: 0, name: 'OUT.PORT register', stage: 'WB', reg: 1,
+    role: 'Holds the value shown on the output pins. It is written only in Write-back, so an instruction thrown away by a branch can never change the pins.'},
+  {id: 'outpin', kind: 'pin', x: 2440, y: 482, w: 30, h: 16, title: 'OUT', name: 'OUT pins', stage: 'WB',
+    role: 'The 32 output wires to the outside world. They always show OUT.PORT.'}
+];
+const BARINFO = {
+  ifid: {name: 'IF/ID register', stage: 'IF', fields: ['PC field [12] (PC + 1, or PC for an injected interrupt)', 'Valid [1]', 'IntInj [1]', '14 bits, plus the instruction itself: IR = the memory output q [32]'],
+    role: 'The boundary between Fetch and Decode. Because the memory\'s own output register already holds the instruction, IF/ID only needs 14 bits: where the instruction came from, whether it is valid, and whether it is an injected interrupt.'},
+  idex: {name: 'ID/EX1 register', stage: 'ID', fields: ['ctrl [29]: EX1 [10] AluOp 4, AluSrc, InSel, FlagEn 3, SETC · EX2 [9] IsJcc, Cond 2, SPOp 2, AddrSrc 2, SaveCCR, RestoreCCR · M [3] MemRead, MemWrite, StoreSel · WB [7] RegWrite1, RegWrite2, MtoR, OutEn, IsRetLoad, IsIntVec, IsHLT', 'Pred [1] (only with DYN_PRED)', 'PC field [12]', 'Data1 [32], Data2 [32]', 'Imm [32] (word 2, straight from q)', 'Rdst, Rs1, Rs2 [9]', '146 bits (147 with DYN_PRED)'],
+    role: 'Carries a decoded instruction into Execute 1: its operands, its immediate, its register numbers and all its control bits. A bubble is simply a zero control word here.'},
+  exex: {name: 'EX1/EX2 register', stage: 'EX1', fields: ['ctrl [19] (EX2, M and WB fields) + Pred [1] with DYN_PRED', 'PC field [12] (fall-through and BHT index for a branch)', 'Result [32]', 'Data2 [32] (forwarded)', 'Imm[11:0] [12]', 'Rdst, Rsrcidx [6]', '113 bits (114 with DYN_PRED)'],
+    role: 'Carries the EX1 result on to Execute 2. Its Result is the first forwarding tap (FwdA/B = 1); its Imm[11:0] and PC field are the two possible redirect targets of a branch.'},
+  exmem: {name: 'EX2/MEM register', stage: 'EX2', fields: ['ctrl [10] (M and WB fields)', 'PC field [12]', 'Result [32]', 'Data2 [32]', 'MemAddr [12]', 'Rdst, Rsrcidx [6]', '104 bits'],
+    role: 'Carries the instruction into the Memory stage with its finished memory address. Its Result is the second forwarding tap (= 2).'},
+  memwb: {name: 'MEM/WB register', stage: 'MEM', fields: ['ctrl [7] (WB fields)', 'Result [32]', 'Data2 [32]', 'Rdst, Rsrcidx [6]', '77 bits; load data is not stored here, it is read straight from q'],
+    role: 'Carries the instruction into Write-back. Load data is not copied here: thanks to the synchronous read it is already on q in the WB cycle.'}
+};
+/* k: d = data bus, c = control, h = hazard, f = forwarding.  p: paths with an arrow, t: tap paths without one, j: junction dots */
+const WIRES = [
+  // ---------- Fetch ----------
+  {id: 'rst_in', name: 'RESET.IN', k: 'c', w: 1, from: 'rstin', to: 'irc', p: ['M80 742V670'], role: 'Starts the reset sequence: PC control keeps reading M[0] (the reset vector) and loads it into PC when reset ends.'},
+  {id: 'intr_in', name: 'INTR.IN', k: 'c', w: 1, from: 'intrin', to: 'irc', p: ['M111 766V670'], role: 'A device asking for an interrupt. It is captured in the INTR flag flip-flop, so even a one-cycle pulse is not missed.'},
+  {id: 'haltset', name: 'HaltSet', k: 'c', w: 1, from: 'memwb', to: 'irc', p: ['M2146 300H2420V1200H180V670'], lab: [186, 1194, 'HaltSet (HLT reached WB)'],
+    role: 'Tells the halt latch that HLT has really finished. Waiting until WB means a HLT on a wrong path is flushed before it can freeze the CPU.'},
+  {id: 'rsthalt', name: 'Reset, Halt', k: 'c', w: 2, from: 'irc', to: 'pcc', p: ['M100 580V310'], lab: [104, 445, 'Reset, Halt'],
+    role: 'Tells PC control that the CPU is in reset (read the reset vector) or halted (never change PC again).'},
+  {id: 'blockers', name: 'IntInj blockers', k: 'c', w: 6, from: 'pcc', to: 'irc', p: ['M80 310V580'], lab: [2, 520, 'blockers'],
+    role: 'Stall, StopFetch, 2nd-word fetch, JumpAny, Mispredict and LoadPC. In any of these cycles PC is not the true next instruction, so the interrupt must not be injected.'},
+  {id: 'intreq', name: 'IntReq', k: 'h', w: 1, from: 'irc', to: 'hdu', p: ['M60 660H40V128H610V150'], lab: [300, 124, 'IntReq'],
+    role: 'Tells the hazard unit an interrupt is waiting. Together with the IntInj bit in IF/ID it makes InstrSel feed the HW-INT instruction to Decode.'},
+  {id: 'intinj', name: 'IntInj', k: 'c', w: 1, from: 'irc', to: ['pfmux', 'ifid'], p: ['M60 620H50V140H450V252', 'M450 228H470'], j: [[450, 228]], lab: [330, 137, 'IntInj'],
+    role: 'Marks the word being fetched as "replace me with an interrupt". It stores PC (not PC + 1) as the return address, so the replaced instruction runs after RTI.'},
+  {id: 'valid', name: 'Valid', k: 'c', w: 1, from: 'pcc', to: 'ifid', p: ['M250 200H470'], lab: [330, 196, 'Valid'],
+    role: '1 when the word being fetched is really the next instruction. It is 0 when the memory is busy (MemOp), during a jump or flush, or when fetch is stopped, so Decode gets a NOP instead of garbage.'},
+  {id: 'pcsrc', name: 'PCSrc', k: 'c', w: 2, from: 'pcc', to: 'pcmux', p: ['M250 235H305V336'], lab: [254, 230, 'PCSrc /2'],
+    role: 'Selects the next PC: 0 = PC + 1, 1 = jump target, 2 = branch target, 3 = q (LoadPC).'},
+  {id: 'pcwrite', name: 'PCWrite', k: 'c', w: 1, from: 'pcc', to: 'pc', p: ['M200 310V490H365V420'], lab: [205, 486, 'PCWrite'],
+    role: 'Lets PC change. It is 0 during a stall, while memory is busy or fetch is stopped, and after halt, so the same address is tried again.'},
+  {id: 'vecread', name: 'VecRead', k: 'c', w: 1, from: 'pcc', to: 'asl', p: ['M236 310V1140H300'], lab: [240, 1134, 'VecRead'],
+    role: 'Asks for a vector read when an INT reaches WB (or during reset). Next cycle the word read becomes the new PC.'},
+  {id: 'vecsel', name: 'VecSel', k: 'c', w: 2, from: 'irc', to: 'vec', p: ['M140 670V990H300'], lab: [144, 940, 'VecSel /2'],
+    role: 'Says which kind of event needs a vector: reset, hardware interrupt or the INT instruction.'},
+  {id: 'pcmux_pc', name: 'next PC', k: 'd', w: 12, from: 'pcmux', to: 'pc', p: ['M320 400H340'],
+    role: 'The address PC will hold after this clock edge.'},
+  {id: 'pc_inc', name: 'PC → +1', k: 'd', w: 12, from: 'pc', to: 'inc', p: ['M365 380V350'], role: 'Current PC into the +1 adder.'},
+  {id: 'pc1_pf', name: 'PC + 1 (return address)', k: 'd', w: 12, from: 'inc', to: 'pfmux', p: ['M390 335H405V262H440'], j: [[405, 300]], lab: [407, 248, 'PC+1 /12'],
+    role: 'Stored with the instruction as its return address, in case it is a CALL or INT.'},
+  {id: 'pc1_mux', name: 'PC + 1 (next address)', k: 'd', w: 12, from: 'inc', to: 'pcmux', p: ['M390 335H405V300H270V345H290'],
+    role: 'The "no surprises" next address: go on to the next instruction in memory.'},
+  {id: 'pc_pf', name: 'PC (for injected interrupts)', k: 'd', w: 12, from: 'pc', to: 'pfmux', p: ['M390 400H425V287H440'], j: [[425, 400]], lab: [394, 396, 'PC'],
+    role: 'The address of the instruction being replaced by an injected interrupt. It is the address saved, so that instruction is not skipped.'},
+  {id: 'pc_addr', name: 'Fetch address (PC[11:0])', k: 'd', w: 12, from: 'pc', to: 'amux', p: ['M390 400H425V945H545V975H560'], lab: [429, 862, 'PC[11:0] = fetch address /12'],
+    role: 'The address of the instruction to fetch. Taking it from the PC register (not from next-PC) means a redirect simply loads PC, and the target is fetched next cycle.'},
+  {id: 'pf_ifid', name: 'PC field', k: 'd', w: 12, from: 'pfmux', to: 'ifid', p: ['M460 275H470'], role: 'The return address written into IF/ID with the fetched word.'},
+  {id: 'jtarget', name: 'JTarget = q[11:0]', k: 'd', w: 12, from: 'ram', to: 'pcmux', p: ['M850 525V700H278V375H290'], j: [[850, 525]], lab: [300, 696, 'JTarget = q[11:0] /12 (word 2)'],
+    role: 'Where a jump in Decode goes: JMP/CALL, or a JZ/JN/JC the BHT predicts taken. In the ImmWait cycle q holds word 2, the absolute target, so a jump costs one bubble.'},
+  {id: 'redirt', name: 'RedirTarget', k: 'd', w: 12, from: 'rmx', to: 'pcmux', p: ['M1405 66V10H284V405H290'], lab: [900, 6, 'RedirTarget = Pred ? PC field : Imm[11:0] /12'],
+    role: 'Where PC goes after a mispredict: the target if the branch was predicted not taken, the fall-through if it was predicted taken.'},
+  {id: 'rmx_imm', name: 'Imm[11:0] (target)', k: 'd', w: 12, from: 'exex', to: 'rmx', p: ['M1386 525H1410V88'], j: [[1410, 525]], role: 'The branch target from word 2.'},
+  {id: 'rmx_pcf', name: 'PC field (fall-through)', k: 'd', w: 12, from: 'exex', to: 'rmx', p: ['M1386 275H1400V88'], j: [[1400, 275]], pred: 1, role: 'A + 2: the instruction after the branch, used when it was predicted taken but its flag was clear.'},
+  {id: 'rmx_sel', name: 'Pred (select)', k: 'c', w: 1, from: 'exex', to: 'rmx', p: ['M1386 165H1440V77H1419'], lab: [1444, 74, 'Pred'], pred: 1, role: 'The prediction the branch was issued with. A mispredict always goes the other way, so Pred alone selects the input.'},
+  {id: 'q_pc', name: 'q[11:0] (LoadPC)', k: 'd', w: 12, from: 'ram', to: 'pcmux', p: ['M800 940V910H455V515H262V455H290'], j: [[455, 515]], lab: [300, 511, 'q[11:0] /12'],
+    role: 'The word just read from memory used as the new PC: the return address popped by RET/RTI, or the handler address from the vector table.'},
+  {id: 'mispred', name: 'Mispredict', k: 'c', w: 1, from: 'bu', to: 'pcc', p: ['M1600 180H1640V22H110V150'], lab: [1500, 18, 'Mispredict (EX2)'],
+    role: 'The JZ/JN/JC in EX2 went the other way from its prediction: PC must go to RedirTarget. It has priority over JumpAny because the branch is older. With DYN_PRED = false it is exactly "taken".'},
+  {id: 'jumpid', name: 'JumpID, IsJcc', k: 'c', w: 2, from: 'cu', to: 'pcc', p: ['M680 72V34H150V150'], lab: [600, 30, 'JumpID, IsJcc (ID)'],
+    role: 'JMP or CALL is issuing (JumpID), or a JZ/JN/JC is (IsJcc). PC control forms JumpAny = JumpID + IsJcc · ImmWait · PredT and loads q[11:0].'},
+  {id: 'lpc', name: 'LoadPC / VecRead request', k: 'c', w: 2, from: 'memwb', to: 'pcc', p: ['M2146 240H2290V46H130V150'], lab: [1600, 42, 'RET/RTI in WB → LoadPC · INT in WB → VecRead (LoadPC next cycle)'],
+    role: 'RET/RTI in WB: q holds the popped return address, so load it into PC. INT in WB: start a vector read; PC is loaded one cycle later.'},
+  {id: 'stall', name: 'Stall, StopFetch, 2nd-word fetch, ImmWait', k: 'h', w: 4, from: 'hdu', to: 'pcc', p: ['M620 150V108H200V150'], lab: [300, 104, 'Stall, StopFetch, 2nd-word, ImmWait'],
+    role: 'Stall: PC and IF/ID hold. StopFetch: nothing useful can be fetched. 2nd-word fetch: PC runs but no interrupt may be injected. ImmWait: word 2 is on q, the only cycle a JZ/JN/JC may follow its prediction.'},
+  {id: 'vec_amux', name: 'Vector address', k: 'd', w: 12, from: 'vec', to: 'amux', p: ['M490 1005H560'], role: 'The table entry to read during a vector read.'},
+  {id: 'intidx', name: 'IntIdx (MEM/WB.Result[0])', k: 'd', w: 1, from: 'memwb', to: 'vec', p: ['M2146 390H2170V925H395V960'], j: [[2170, 390]], lab: [399, 920, 'IntIdx = MEM/WB.Result[0]'],
+    role: 'Which INT (0 or 1) is running. INT passes its index through the ALU into Result, so no extra flip-flops are needed.'},
+  {id: 'amux_ram', name: 'Memory address', k: 'd', w: 12, from: 'amux', to: 'ram', p: ['M586 1005H640'], lab: [592, 998, 'Addr'],
+    role: 'The one address the memory uses this cycle.'},
+  {id: 'addrsel', name: 'AddrSel', k: 'c', w: 2, from: 'asl', to: 'amux', p: ['M520 1165H573V1048'], lab: [524, 1160, 'AddrSel /2'],
+    role: 'Selects the memory user: 0 = fetch, 1 = vector read, 2 = the Memory stage.'},
+  {id: 'memrw', name: 'MemRead, MemWrite', k: 'c', w: 2, from: 'exmem', to: ['asl', 'ram'], p: ['M1806 210H1985V1130H520', 'M800 1130V1070'], j: [[800, 1130], [1985, 210]], lab: [1989, 866, 'MemRead, MemWrite'],
+    role: 'The instruction in MEM wants to read or write memory. This takes the memory away from fetch and, for a store, enables writing (WE).'},
+  {id: 'memop', name: 'MemOp', k: 'h', w: 1, from: 'exmem', to: 'hdu', p: ['M1806 210H1985V144H720V150'], lab: [1200, 141, 'MemOp (MEM) → stall fetch, IF/ID ← NOP'],
+    role: 'Tells the hazard unit that fetch loses the memory this cycle, so the next Decode slot must be a NOP.'},
+  {id: 'wrdata', name: 'WrData', k: 'd', w: 32, from: 'ssel', to: 'ram', p: ['M1904 620H1940V980H960'], lab: [1944, 790, 'WrData /32'],
+    role: 'The value a store or push writes into memory.'},
+  {id: 'memaddr_amux', name: 'MemAddr (to memory)', k: 'd', w: 12, from: 'exmem', to: 'amux', p: ['M1806 482H1960V1095H540V1035H560'], lab: [1964, 690, 'MemAddr /12'],
+    role: 'The address a load, store, push or pop uses, computed in EX2.'},
+  {id: 'q_isel', name: 'q (instruction = IR)', k: 'd', w: 32, from: 'ram', to: 'isel', p: ['M800 940V910H455V315H528'], j: [[800, 910], [455, 455]], lab: [600, 905, 'q (instruction = IR) /32'],
+    role: 'The fetched instruction. The memory\'s own output register acts as the instruction register, saving 32 flip-flops in IF/ID.'},
+  {id: 'q_irh', name: 'q → IR Hold', k: 'd', w: 32, from: 'ram', to: 'irh', p: ['M800 940V910H455V455H500'], role: 'Lets IR Hold copy the instruction on the first stall cycle.'},
+  {id: 'q_wb', name: 'q (load data)', k: 'd', w: 32, from: 'ram', to: 'wbmux', p: ['M800 940V910H2180V415H2200'], lab: [1300, 905, 'q (MemData) /32 — valid in WB because of the synchronous read'],
+    role: 'Data read by LDD/POP. It arrives one cycle after the MEM read, exactly in the WB cycle.'},
+  // ---------- Decode ----------
+  {id: 'nop_isel', name: 'NOP', k: 'd', w: 32, from: 'knop', to: 'isel', p: ['M523 340H528'], role: 'The do-nothing instruction, used when IF/ID is not valid.'},
+  {id: 'hw_isel', name: 'HW-INT instruction', k: 'd', w: 32, from: 'khw', to: 'isel', p: ['M523 365H528'], role: 'The built-in INT used for a hardware interrupt.'},
+  {id: 'irh_isel', name: 'IR Hold → InstrSel', k: 'd', w: 32, from: 'irh', to: 'isel', p: ['M520 440V390H528'], role: 'The saved instruction, given back to Decode while (and right after) it waits.'},
+  {id: 'holden', name: 'HoldEn', k: 'h', w: 1, from: 'hdu', to: 'irh', p: ['M805 212H842V552H525V470'], lab: [846, 440, 'HoldEn'],
+    role: 'On the first cycle of a stall, tells IR Hold to copy q before the memory output changes.'},
+  {id: 'instrsel', name: 'InstrSel', k: 'h', w: 2, from: 'hdu', to: 'isel', p: ['M615 222V245H539V302'], lab: [544, 241, 'InstrSel /2'],
+    role: 'Chooses Decode\'s input: 0 = q, 1 = NOP, 2 = HW-INT, 3 = IR Hold.'},
+  {id: 'op_cu', name: 'op[31:27]', k: 'd', w: 5, from: 'isel', to: 'cu', p: ['M550 352H560V94H610'], j: [[560, 352]], lab: [563, 90, 'op[31:27]'],
+    role: 'The opcode: which instruction this is. Everything the control unit does starts here.'},
+  {id: 'rs_hdu', name: 'Rs1, Rs2 → hazard unit', k: 'd', w: 6, from: 'isel', to: 'hdu', p: ['M550 352H560V186H600'], lab: [563, 182, 'Rs1,Rs2'],
+    role: 'The registers the instruction will read, so the hazard unit can check whether they are ready yet.'},
+  {id: 'rs1_rf', name: 'Rs1 [23:21] → read port 1', k: 'd', w: 3, from: 'isel', to: 'rf', p: ['M550 352H560V300H640'], lab: [563, 296, '[23:21] Rs1'],
+    role: 'Which register to read on port 1.'},
+  {id: 'rs2_rf', name: 'Rs2 [20:18] → read port 2', k: 'd', w: 3, from: 'isel', to: 'rf', p: ['M550 352H560V330H640'], lab: [563, 326, '[20:18] Rs2'],
+    role: 'Which register to read on port 2.'},
+  {id: 'rdst_ide', name: 'Rdst [26:24]', k: 'd', w: 3, from: 'isel', to: 'idex', p: ['M550 352H560V565H900'], lab: [563, 561, '[26:24] Rdst'],
+    role: 'Which register the result will go to. It travels with the instruction to WB.'},
+  {id: 'rs1_ide', name: 'Rs1 [23:21] → ID/EX1', k: 'd', w: 3, from: 'isel', to: 'idex', p: ['M550 352H560V620H900'], lab: [563, 616, '[23:21] Rs1'],
+    role: 'Rs1 travels on so the forwarding unit can compare it, and so SWAP knows its second destination (Rsrcidx).'},
+  {id: 'rs2_ide', name: 'Rs2 [20:18] → ID/EX1', k: 'd', w: 3, from: 'isel', to: 'idex', p: ['M550 352H560V640H900'], lab: [563, 654, '[20:18] Rs2'],
+    role: 'Rs2 travels on so the forwarding unit can compare it.'},
+  {id: 'ifid_hdu', name: 'Valid, IntInj → hazard unit', k: 'c', w: 2, from: 'ifid', to: 'hdu', p: ['M496 205H600'], lab: [499, 201, 'Valid·IntInj'],
+    role: 'Tells the hazard unit whether IF/ID holds a real instruction and whether it is an injected interrupt, so it can set InstrSel.'},
+  {id: 'pcf_ide', name: 'PC field → ID/EX1', k: 'd', w: 12, from: 'ifid', to: 'idex', p: ['M496 275H900'], lab: [840, 271, 'PC field /12'],
+    role: 'The return address travels with the instruction until CALL/INT pushes it in MEM.'},
+  {id: 'isret', name: 'HasImm, UsesRs1/2, IsRet/RTI/INT/HLT', k: 'c', w: 4, from: 'cu', to: 'hdu', p: ['M680 116V150'], lab: [684, 134, 'HasImm, UsesRs, stop'],
+    role: 'HasImm starts the 2-word sequence; UsesRs1/UsesRs2 say which registers the instruction really reads (so a NOP or HW-INT never stalls); RET/RTI/INT/HLT stop fetch until they finish.'},
+  {id: 'ctrl_bmux', name: 'ctrl /29', k: 'c', w: 29, from: 'cu', to: 'bmux', p: ['M750 82H790'], lab: [752, 78, 'ctrl'],
+    role: 'The full control word for this instruction.'},
+  {id: 'zero_bmux', name: '0 (bubble word)', k: 'c', w: 29, from: 'kzero', to: 'bmux', p: ['M768 110H790'], role: 'All-zero control: a bubble.'},
+  {id: 'bubble', name: 'Bubble', k: 'h', w: 1, from: 'hdu', to: 'bmux', p: ['M801 150V122'], lab: [806, 140, 'Bubble'],
+    role: 'Replace this instruction\'s control word with zeros, so nothing happens downstream.'},
+  {id: 'bmux_ide', name: 'ctrl /29 → ID/EX1', k: 'c', w: 29, from: 'bmux', to: 'idex', p: ['M812 96H850V200H900'], lab: [854, 192, 'ctrl /29'],
+    role: 'The control word (or a bubble) entering the pipeline.'},
+  {id: 'hzfb', name: 'Rdst, MemRead, Rsrcidx, RegWrite2 (later stages → hazard unit)', k: 'h', w: 4, from: ['idex', 'exex', 'exmem'], to: 'hdu',
+    p: ['M1787 150V130H870V180H805'], t: ['M1380 150V130', 'M919 150V130'], j: [[1380, 130], [919, 130]], lab: [1420, 126, 'ID/EX1, EX1/EX2: Rdst, MemRead · ID/EX1..EX2/MEM: Rsrcidx, RegWrite2'],
+    role: 'What the older instructions will write. The hazard unit compares it with the registers Decode wants, to spot a load or SWAP whose value is not ready.'},
+  {id: 'd1_ide', name: 'Data1', k: 'd', w: 32, from: 'rf', to: 'idex', p: ['M820 320H900'], lab: [858, 316, 'Data1'], role: 'The value read from register Rs1.'},
+  {id: 'd2_ide', name: 'Data2', k: 'd', w: 32, from: 'rf', to: 'idex', p: ['M820 400H900'], lab: [858, 396, 'Data2'], role: 'The value read from register Rs2.'},
+  {id: 'imm_ide', name: 'Imm = q (word 2)', k: 'd', w: 32, from: 'ram', to: 'idex', p: ['M800 940V910H455V525H900'], j: [[455, 525]], lab: [575, 521, 'q = word 2 = Imm /32'], role: 'The 32-bit immediate, offset, target or INT index, taken straight from q in the ImmWait cycle. The assembler stored it already extended, so there is no extend block.'},
+  {id: 'bht_rd', name: 'PC[3:0] (BHT read)', k: 'd', w: 4, from: 'pc', to: 'bht', p: ['M425 760H410'], j: [[425, 760]], lab: [430, 776, 'PC[3:0]'], pred: 1, role: 'The BHT index. In the ImmWait cycle of a branch PC = A + 2, the branch\'s own PC field.'},
+  {id: 'predt', name: 'PredT', k: 'c', w: 1, from: 'bht', to: 'pcc', p: ['M290 745H246V310'], lab: [252, 740, 'PredT'], pred: 1, role: 'Bit 1 of the counter: predict taken. Used only in the ImmWait cycle of a JZ/JN/JC.'},
+  {id: 'pred_ide', name: 'Pred → ID/EX1', k: 'c', w: 1, from: 'bht', to: 'idex', p: ['M410 790H840V690H900'], lab: [470, 786, 'Pred → ID/EX1'], pred: 1, role: 'The prediction travels with the instruction to EX2, where the Branch Unit checks it.'},
+  // ---------- Execute 1 ----------
+  {id: 'rs_fu', name: 'Rs1, Rs2 → forwarding unit', k: 'f', w: 6, from: 'idex', to: 'fu', p: ['M926 630H935V83H1000'], lab: [939, 160, 'Rs1, Rs2'],
+    role: 'The registers the EX1 instruction reads, to compare with what older instructions will write.'},
+  {id: 'fwdbus', name: 'Rdst, RegWrite1 of EX1/EX2 · EX2/MEM · MEM/WB', k: 'f', w: 12, from: ['exex', 'exmem', 'memwb'], to: 'fu',
+    p: ['M2133 150V114H1100V104'], t: ['M1799 150V114', 'M1373 150V114'], j: [[1799, 114], [1373, 114]], lab: [1150, 110, 'Rdst, RegWrite1 of EX1/EX2 · EX2/MEM · MEM/WB (newest wins)'],
+    role: 'Which registers the three older instructions are about to write. A match means a newer value exists than the one read in Decode.'},
+  {id: 'fwda', name: 'FwdA', k: 'f', w: 2, from: 'fu', to: 'fa', p: ['M1060 104V282H1033V292'], lab: [1064, 160, 'FwdA'],
+    role: 'Selects operand A\'s source: 0 = register file, 1 = EX1/EX2, 2 = EX2/MEM, 3 = WB.'},
+  {id: 'fwdb', name: 'FwdB', k: 'f', w: 2, from: 'fu', to: 'fb', p: ['M1080 104V408H1033V422'], lab: [1084, 392, 'FwdB'],
+    role: 'Selects operand B\'s source the same way.'},
+  {id: 'd1_fa', name: 'Data1 → mux A', k: 'd', w: 32, from: 'idex', to: 'fa', p: ['M926 320H950V305H1020'], role: 'Operand A as read in Decode.'},
+  {id: 'd2_fb', name: 'Data2 → mux B', k: 'd', w: 32, from: 'idex', to: 'fb', p: ['M926 400H960V432H1020'], role: 'Operand B as read in Decode.'},
+  {id: 'fwd1', name: 'EX1/EX2.Result (forward tap 1)', k: 'f', w: 32, from: 'exex', to: ['fa', 'fb'], p: ['M1386 390H1395V750H1005V330H1020', 'M1005 456H1020'], j: [[1395, 390], [1005, 456]], lab: [1150, 746, 'EX1/EX2.Result'],
+    role: 'The result of the instruction one step ahead, sent back so the next instruction can use it immediately.'},
+  {id: 'fwd2', name: 'EX2/MEM.Result (forward tap 2)', k: 'f', w: 32, from: 'exmem', to: ['fa', 'fb'], p: ['M1806 390H1815V765H990V355H1020', 'M990 480H1020'], j: [[1815, 390], [990, 480]], lab: [1500, 761, 'EX2/MEM.Result'],
+    role: 'The result of the instruction two steps ahead.'},
+  {id: 'fwd3', name: 'WB data (forward tap 3)', k: 'f', w: 32, from: 'wbmux', to: ['fa', 'fb'], p: ['M2224 405H2260V780H975V380H1020', 'M975 504H1020'], j: [[2260, 780], [975, 504]], lab: [1700, 776, 'WB data'],
+    role: 'The value being written back right now, including load data from q. This is what makes a load usable after its stalls.'},
+  {id: 'fa_alu', name: 'ALU input A', k: 'd', w: 32, from: 'fa', to: 'alu', p: ['M1046 342H1140'], lab: [1088, 338, 'A /32'], role: 'Operand A, now guaranteed up to date.'},
+  {id: 'fb_asrc', name: 'Forwarded B', k: 'd', w: 32, from: 'fb', to: 'asrc', p: ['M1046 468H1100'], j: [[1070, 468]], role: 'Operand B, up to date.'},
+  {id: 'fb_st', name: 'Data2 / store data (forwarded)', k: 'd', w: 32, from: 'fb', to: 'exex', p: ['M1046 468H1070V600H1360'], lab: [1150, 596, 'Data2 / StoreData (forwarded) /32'],
+    role: 'The value to store (PUSH, STD) or SWAP\'s second value. It goes through the forwarding mux so it is never stale.'},
+  {id: 'imm_asrc', name: 'Imm → AluSrc', k: 'd', w: 32, from: 'idex', to: 'asrc', p: ['M926 525H1090V498H1100'], j: [[1090, 525]], role: 'The immediate as an ALU operand (IADD, LDM, shifts, INT).'},
+  {id: 'imm_exex', name: 'Imm → EX1/EX2', k: 'd', w: 12, from: 'idex', to: 'exex', p: ['M926 525H1360'], lab: [1200, 521, 'Imm (keeps [11:0])'],
+    role: 'The low 12 bits travel on: branch target or address offset, both used in EX2.'},
+  {id: 'alusrc', name: 'AluSrc', k: 'c', w: 1, from: 'idex', to: 'asrc', p: ['M926 196H1111V452'], lab: [1114, 440, 'AluSrc'],
+    role: 'Use the register (0) or the immediate (1) as ALU input B.'},
+  {id: 'asrc_alu', name: 'ALU input B', k: 'd', w: 32, from: 'asrc', to: 'alu', p: ['M1122 480H1140'], lab: [1126, 476, 'B'], role: 'Operand B as the ALU sees it.'},
+  {id: 'aluop', name: 'AluOp', k: 'c', w: 4, from: 'idex', to: 'alu', p: ['M926 186H1195V290'], lab: [960, 182, 'AluOp /4'],
+    role: 'Which of the 9 ALU operations to do, straight from the control unit (no separate ALU control block).'},
+  {id: 'insel', name: 'InSel', k: 'c', w: 1, from: 'idex', to: 'rmux', p: ['M926 206H1281V363'], lab: [1284, 340, 'InSel'],
+    role: 'Take the IN.PORT pins as the result (IN instruction) instead of the ALU.'},
+  {id: 'alu_rmux', name: 'ALU result', k: 'd', w: 32, from: 'alu', to: 'rmux', p: ['M1250 375H1270'], role: 'The ALU output.'},
+  {id: 'in_rmux', name: 'IN.PORT value', k: 'd', w: 32, from: 'inport', to: 'rmux', p: ['M1296 440H1258V405H1270'], role: 'The input pins.'},
+  {id: 'rmux_exex', name: 'Result', k: 'd', w: 32, from: 'rmux', to: 'exex', p: ['M1292 390H1360'], lab: [1296, 384, 'Result'],
+    role: 'This instruction\'s answer, travelling on to be written back (and forwarded on the way).'},
+  {id: 'flags', name: 'Z, N, C from the ALU', k: 'd', w: 3, from: 'alu', to: 'ccru', p: ['M1195 486V630'], lab: [1199, 552, 'Z,N,C /3'],
+    role: 'Facts about the ALU result: zero, negative, carry.'},
+  {id: 'flagen', name: 'FlagEn, SETC', k: 'c', w: 4, from: 'idex', to: 'ccru', p: ['M926 675H1150'], lab: [940, 671, 'FlagEn /3, SETC'],
+    role: 'Which flags this instruction may change (e.g. AND changes Z and N only), and whether it is SETC.'},
+  {id: 'ccru_ccr', name: 'New flags', k: 'd', w: 3, from: 'ccru', to: 'ccr', p: ['M1280 660H1295'], role: 'The flag values written at the clock edge.'},
+  {id: 'ctrl_x', name: 'ctrl /20 → EX1/EX2', k: 'c', w: 20, from: 'idex', to: 'exex', p: ['M926 230H1360'], lab: [1250, 226, 'ctrl /20 (incl. Pred)'],
+    role: 'The control bits still needed later (EX2, MEM, WB) plus the Pred bit. Used-up EX1 bits are dropped.'},
+  {id: 'pcf_x', name: 'PC field → EX1/EX2', k: 'd', w: 12, from: 'idex', to: 'exex', p: ['M926 712H1360'], lab: [940, 708, 'PC field /12'],
+    role: 'The return address, still travelling towards MEM.'},
+  {id: 'rdst_x', name: 'Rdst → EX1/EX2', k: 'd', w: 3, from: 'idex', to: 'exex', p: ['M926 565H1360'], lab: [1300, 561, 'Rdst /3'],
+    role: 'Destination register, travelling to WB.'},
+  {id: 'rsrc_x', name: 'Rsrcidx (= Rs1)', k: 'd', w: 3, from: 'idex', to: 'exex', p: ['M926 580H1360'], lab: [1220, 576, 'Rsrcidx (= Rs1)'],
+    role: 'SWAP\'s second destination register, travelling to WB.'},
+  // ---------- Execute 2 ----------
+  {id: 'isjcc', name: 'IsJcc, Cond, Pred', k: 'c', w: 4, from: 'exex', to: 'bu', p: ['M1386 190H1450'], lab: [1388, 186, 'IsJcc, Pred'],
+    role: 'This is a JZ/JN/JC, which flag it tests (op[28:27]), and the prediction it was issued with.'},
+  {id: 'pcf_bu', name: 'PC field[3:0] (BHT index)', k: 'd', w: 4, from: 'exex', to: 'bu', p: ['M1470 275V232'], j: [[1470, 275]], pred: 1, role: 'The index of the branch\'s counter (A + 2), passed on in the BHT update. No adder is needed.'},
+  {id: 'bht_upd', name: 'BHT update', k: 'c', w: 6, from: 'bu', to: 'bht', p: ['M1600 196H1648V870H340V800'], lab: [1652, 214, 'BHT update /6'], pred: 1, role: 'Index, Actual and write enable (IsJcc). The counter moves one step towards Actual, saturating at 00 and 11.'},
+  {id: 'ccr_bu', name: 'Z, N, C → branch unit', k: 'd', w: 3, from: 'ccr', to: 'bu', p: ['M1345 650H1420V215H1450'], j: [[1420, 650]], lab: [1424, 410, 'Z,N,C'],
+    role: 'The current flags. Written at the end of EX1, so a jump right after CMP already sees CMP\'s flags.'},
+  {id: 'flush', name: 'Flush (Mispredict)', k: 'h', w: 1, from: 'bu', to: ['ifid', 'idex', 'exex', 'ccru', 'hdu'], p: ['M1580 160V58H483V150', 'M913 58V150', 'M1373 58V150', 'M1355 58V620H1270V630', 'M913 100H840V165H805'], j: [[913, 58], [1373, 58], [1355, 58], [913, 100]],
+    lab: [700, 54, 'Flush IF/ID, ID/EX1, EX1/EX2 on Mispredict (penalty 3)'],
+    role: 'Throws away the three wrong-path instructions after a mispredict, stops the one in EX1 from changing the flags, and clears the HDU\'s ImmWait and UseHold so a held wrong-path instruction is never replayed.'},
+  {id: 'clrflag', name: 'ClrFlag', k: 'c', w: 1, from: 'bu', to: 'ccru', p: ['M1590 232V270H1617V725H1215V690'], lab: [1621, 410, 'ClrFlag'],
+    role: 'Clears the flag the jump used, as the spec requires (e.g. JZ taken → Z = 0).'},
+  {id: 'spop', name: 'SPOp', k: 'c', w: 2, from: 'exex', to: 'spu', p: ['M1386 258H1560V290'], lab: [1500, 254, 'SPOp /2'],
+    role: 'Push (−1), pop (+1) or leave SP alone.'},
+  {id: 'sp_spu', name: 'SP → ±1', k: 'd', w: 12, from: 'sp', to: 'spu', p: ['M1510 300H1540'], role: 'Current SP into the adder.'},
+  {id: 'spu_sp', name: 'SP ± 1 → SP', k: 'd', w: 12, from: 'spu', to: 'sp', p: ['M1540 318H1510'], role: 'The updated SP.'},
+  {id: 'sp_as', name: 'SP (push address)', k: 'd', w: 12, from: 'sp', to: 'asmux', p: ['M1480 326V360H1625V482H1650'], lab: [1484, 356, 'SP /12'],
+    role: 'A push writes at the current SP, then SP goes down.'},
+  {id: 'spu_as', name: 'SP + 1 (pop address)', k: 'd', w: 12, from: 'spu', to: 'asmux', p: ['M1610 308H1640V505H1650'], lab: [1614, 302, 'SP+1'],
+    role: 'A pop first moves SP up, then reads there.'},
+  {id: 'res_addr', name: 'Base (Result) → address adder', k: 'd', w: 32, from: 'exex', to: 'addr', p: ['M1386 390H1430V450H1450'], j: [[1430, 390]],
+    role: 'The base register for LDD/STD, passed through the ALU in EX1.'},
+  {id: 'imm_addr', name: 'Offset Imm[11:0]', k: 'd', w: 12, from: 'exex', to: 'addr', p: ['M1386 525H1440V470H1450'], lab: [1388, 521, 'Imm[11:0] /12'],
+    role: 'The offset written in the LDD/STD instruction.'},
+  {id: 'addr_as', name: 'Rs + Offset', k: 'd', w: 12, from: 'addr', to: 'asmux', p: ['M1540 460H1650'], role: 'The load/store address.'},
+  {id: 'addrsrc', name: 'AddrSrc', k: 'c', w: 2, from: 'exex', to: 'asmux', p: ['M1386 428H1662V449'], lab: [1560, 424, 'AddrSrc /2'],
+    role: 'Which address to use: 0 = base + offset, 1 = SP (push), 2 = SP + 1 (pop).'},
+  {id: 'as_mem', name: 'MemAddr', k: 'd', w: 12, from: 'asmux', to: 'exmem', p: ['M1674 482H1780'], lab: [1690, 476, 'MemAddr /12'],
+    role: 'The finished memory address, ready for the Memory stage.'},
+  {id: 'saverest', name: 'SaveCCR / RestoreCCR', k: 'c', w: 2, from: 'exex', to: 'sccr', p: ['M1386 612H1520V620'], lab: [1450, 608, 'Save / Restore'],
+    role: 'INT saves the flags; RTI asks for them back.'},
+  {id: 'ccr_sccr', name: 'Flags to save', k: 'd', w: 3, from: 'ccr', to: 'sccr', p: ['M1345 650H1420V637H1450'], lab: [1424, 632, 'save'],
+    role: 'The flags copied into Saved CCR by INT / hardware interrupt.'},
+  {id: 'sccr_ccru', name: 'Saved flags (restore)', k: 'd', w: 3, from: 'sccr', to: 'ccru', p: ['M1490 654V705H1240V690'], lab: [1300, 701, 'restore (RTI)'],
+    role: 'The saved flags, put back by RTI.'},
+  {id: 'ctrl_m', name: 'ctrl /10 → EX2/MEM', k: 'c', w: 10, from: 'exex', to: 'exmem', p: ['M1386 245H1780'], lab: [1690, 241, 'ctrl /10'], role: 'Control bits for MEM and WB.'},
+  {id: 'pcf_m', name: 'PC field → EX2/MEM', k: 'd', w: 12, from: 'exex', to: 'exmem', p: ['M1386 275H1780'], lab: [1680, 271, 'PC field /12'], role: 'The return address, almost at MEM.'},
+  {id: 'res_m', name: 'Result → EX2/MEM', k: 'd', w: 32, from: 'exex', to: 'exmem', p: ['M1386 390H1780'], lab: [1690, 386, 'Result /32'], role: 'The result, travelling on.'},
+  {id: 'd2_m', name: 'Data2 → EX2/MEM', k: 'd', w: 32, from: 'exex', to: 'exmem', p: ['M1386 600H1780'], lab: [1650, 596, 'Data2 /32'], role: 'Store data / SWAP value, travelling on.'},
+  {id: 'rdst_m', name: 'Rdst → EX2/MEM', k: 'd', w: 3, from: 'exex', to: 'exmem', p: ['M1386 565H1780'], lab: [1700, 561, 'Rdst'], role: 'Destination register.'},
+  {id: 'rsrc_m', name: 'Rsrcidx → EX2/MEM', k: 'd', w: 3, from: 'exex', to: 'exmem', p: ['M1386 580H1780'], lab: [1700, 577, 'Rsrcidx'], role: 'SWAP\'s second destination.'},
+  // ---------- Memory ----------
+  {id: 'd2_ssel', name: 'Data2 → StoreSel', k: 'd', w: 32, from: 'exmem', to: 'ssel', p: ['M1806 600H1850V605H1880'], j: [[1850, 605]], role: 'The register value a PUSH/STD writes.'},
+  {id: 'pcf_ssel', name: 'PC field (zero-extended)', k: 'd', w: 32, from: 'exmem', to: 'ssel', p: ['M1806 275H1865V632H1880'], lab: [1810, 290, 'PC field /12 → zero-ext /32'],
+    role: 'The return address CALL/INT push. It travels as 12 bits and is widened only here, saving 80 flip-flops.'},
+  {id: 'storesel', name: 'StoreSel', k: 'c', w: 1, from: 'exmem', to: 'ssel', p: ['M1806 690H1892V649'], lab: [1896, 686, 'StoreSel'],
+    role: 'Write a register (0) or the return address (1).'},
+  {id: 'd2_wb', name: 'Data2 → MEM/WB', k: 'd', w: 32, from: 'exmem', to: 'memwb', p: ['M1806 600H1850V660H2120'], lab: [2000, 656, 'Data2 /32'], role: 'SWAP\'s second value, going to write port 2.'},
+  {id: 'res_wb', name: 'Result → MEM/WB', k: 'd', w: 32, from: 'exmem', to: 'memwb', p: ['M1806 390H2120'], lab: [2000, 386, 'Result /32'], role: 'The result, travelling to WB.'},
+  {id: 'rdst_wb', name: 'Rdst → MEM/WB', k: 'd', w: 3, from: 'exmem', to: 'memwb', p: ['M1806 565H2120'], lab: [2050, 561, 'Rdst'], role: 'Destination register.'},
+  {id: 'rsrc_wb', name: 'Rsrcidx → MEM/WB', k: 'd', w: 3, from: 'exmem', to: 'memwb', p: ['M1806 580H2120'], lab: [2050, 577, 'Rsrcidx'], role: 'SWAP\'s second destination.'},
+  {id: 'ctrl_wb', name: 'ctrl /7 → MEM/WB', k: 'c', w: 7, from: 'exmem', to: 'memwb', p: ['M1806 225H2120'], lab: [2050, 221, 'ctrl /7'], role: 'The Write-back control bits.'},
+  // ---------- Write-back ----------
+  {id: 'res_wbmux', name: 'Result → WB mux', k: 'd', w: 32, from: 'memwb', to: 'wbmux', p: ['M2146 390H2200'], j: [[2170, 390]], role: 'The computed result.'},
+  {id: 'res_out', name: 'Result → OUT.PORT', k: 'd', w: 32, from: 'memwb', to: 'outp', p: ['M2146 390H2170V490H2300'], lab: [2250, 486, '/32'], role: 'The value OUT puts on the pins.'},
+  {id: 'mtor', name: 'MtoR', k: 'c', w: 1, from: 'memwb', to: 'wbmux', p: ['M2146 340H2212V378'], lab: [2216, 356, 'MtoR'], role: 'Write back memory data (1) instead of the result (0).'},
+  {id: 'outen', name: 'OutEn', k: 'c', w: 1, from: 'memwb', to: 'outp', p: ['M2146 320H2345V470'], lab: [2349, 450, 'OutEn'], role: 'Load OUT.PORT (only the OUT instruction).'},
+  {id: 'out_pin', name: 'OUT.PORT → pins', k: 'd', w: 32, from: 'outp', to: 'outpin', p: ['M2390 490H2440'], role: 'What the outside world sees.'},
+  {id: 'wbdata', name: 'WB data → write port 1', k: 'd', w: 32, from: 'wbmux', to: 'rf', p: ['M2224 405H2260V810H610V390H640'], lab: [1200, 806, 'WrData1 /32'],
+    role: 'The value written into register Rdst.'},
+  {id: 'rdst_rf', name: 'WrAddr1 = Rdst', k: 'd', w: 3, from: 'memwb', to: 'rf', p: ['M2146 565H2250V800H600V370H640'], lab: [1500, 796, 'WrAddr1 = Rdst /3'], role: 'Which register port 1 writes.'},
+  {id: 'rsrc_rf', name: 'WrAddr2 = Rsrcidx', k: 'd', w: 3, from: 'memwb', to: 'rf', p: ['M2146 580H2240V820H620V420H640'], lab: [1500, 816, 'WrAddr2 = Rsrcidx /3 (SWAP)'], role: 'Which register port 2 writes (SWAP only).'},
+  {id: 'd2_rf', name: 'WrData2 = Data2', k: 'd', w: 32, from: 'memwb', to: 'rf', p: ['M2146 650H2230V830H630V440H640'], lab: [1200, 826, 'WrData2 = Data2 /32 (SWAP)'], role: 'SWAP\'s second value.'},
+  {id: 'regw', name: 'RegWrite1, RegWrite2', k: 'c', w: 2, from: 'memwb', to: 'rf', p: ['M2146 255H2275V845H795V470'], lab: [900, 857, 'RegWrite1, RegWrite2'],
+    role: 'Enable the two register write ports. Only set in WB, so a flushed instruction can never change a register.'}
+];
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'})[c]);
+
+/* ===== per-cycle activity: which components and signals are working, with their values ===== */
+const PCSRC = {pc1: 0, jump: 1, br: 2, load: 3};
+const FWN = ['register file', 'EX1/EX2', 'EX2/MEM', 'WB value'];
+const b2 = v => v.toString(2).padStart(2, '0');
+function activity(k) {
+  const r = res[k], s = states[k], s0 = states[k - 1] || null;
+  const C = {}, W = {}, V = {}, T = {}, N = {};
+  const c = (id, st, now) => { if (!CMAP[id]) { console.error('activity: unknown component ' + id); return; } C[id] = st || 'on'; if (now) N[id] = now; };
+  const w = (id, st, v) => { if (!WMAP[id]) { console.error('activity: unknown wire ' + id); return; } W[id] = st || 'on'; if (v !== undefined) V[id] = String(v); };
+  const flg = (a, b, d) => 'Z' + a + ' N' + b + ' C' + d;
+  T.pc = hx(s.PC, 3); T.ccr = flg(s.Z, s.N, s.C); T.sccr = flg(s.sZ, s.sN, s.sC); T.sp = String(s.SP); T.outp = hx(s.OUT, 8);
+  T.bht = DYN ? 'ctr[' + (s.PC & 15) + '] = ' + b2(s.bht[s.PC & 15]) : 'removed (static)';
+  if (!r) {
+    T.pc = hx(0, 3); T.irc = 'RESET.IN high'; T.pcc = '→ VecRead M[0]'; T.vec = '→ 0'; T.asl = 'AddrSel = 1 (vector)'; T.ram = 'reading M[0] = ' + hx(s.q);
+    w('rst_in', 'ev', '1'); c('rstin', 'ev', 'RESET.IN is high.');
+    c('irc', 'ev', 'Reset: every pipeline control bit is cleared (bubbles everywhere), SP = 4095, CCR = 0, R0–R7 = 0, BHT counters = 01.');
+    w('rsthalt', 'ev', 'Reset = 1'); c('pcc', 'ev', 'Reset has top priority: PC control keeps VecRead high so the memory reads M[0], the reset vector. The VecRead-delay flip-flop comes out of reset as 1, so cycle 1 is LoadPC.');
+    w('vecread', 'ev', '1'); w('vecsel', 'ev', 'reset → address 0'); c('vec', 'ev', 'Reset → vector address 0.');
+    w('vec_amux', 'ev', '0x000'); c('amux', 'ev', 'AddrSel = 1: the vector address goes to the memory.'); w('amux_ram', 'ev', '0x000'); w('addrsel', 'ev', '1 (vector)');
+    c('asl', 'ev', 'VecRead = 1 and no MemOp, so AddrSel = 1.'); c('ram', 'ev', 'Reads M[0] = ' + hx(s.q) + '. In cycle 1 LoadPC copies it into PC.');
+    return {C, W, V, T, N};
+  }
+  const x = r.x, st = r.st;
+  /* ---------- Fetch ---------- */
+  const pcName = {load: 'LoadPC: q[11:0]', br: 'RedirTarget', jump: 'JTarget = q[11:0]', hold: 'hold', pc1: 'PC + 1'}[x.pcSrc];
+  const jumpy = x.pcSrc === 'load' || x.pcSrc === 'br' || x.pcSrc === 'jump';
+  T.pc = hx(x.pc, 3);
+  T.pcc = '→ ' + pcName;
+  const holdWhy = x.stall ? 'Decode is stalled' : x.memop ? 'the memory is busy with the Memory stage' : x.vecRead ? 'a vector read is using the memory' : x.stopWhy || '';
+  c('pcc', jumpy || x.pcSrc === 'hold' ? 'ev' : 'on', 'Next PC = ' + hx(x.nextPC, 3) + ' (' + pcName + (x.pcSrc === 'hold' ? ': ' + holdWhy : '') + '). The first true line of the priority list wins: Reset 0 · LoadPC ' + (x.loadPC ? 1 : 0) + ' · Mispredict ' + (x.taken ? 1 : 0) + ' · JumpAny ' + (x.jumpAny ? 1 : 0) + ' · hold ' + (x.pcWrite ? 0 : 1) + '.' +
+    (x.issued && x.dc.isJcc && DYN ? ' JumpAny = JumpID + IsJcc · ImmWait · PredT = 0 + 1 · 1 · ' + x.predT + '.' : ''));
+  c('pc', 'on', 'PC = ' + hx(x.pc, 3) + (x.ramOp === 'fetch' ? ': the memory fetches this address now' + (x.word1 ? ' (word 2 of the instruction in Decode)' : '') + '.' : ' (not a useful fetch this cycle: ' + (x.addrSel === 2 ? 'the memory is busy' : x.addrSel === 1 ? 'vector read' : x.stall ? 'Decode is stalled' : x.stopWhy) + ').') + ' At the clock edge ' + (x.pcWrite ? 'PC ← ' + hx(x.nextPC, 3) + '.' : 'it keeps its value (PCWrite = 0).'));
+  w('pcwrite', x.pcWrite ? 'on' : 'ev', x.pcWrite ? '1' : '0 (hold)');
+  if (x.pcWrite) { c('pcmux', jumpy ? 'ev' : 'on', 'PCSrc = ' + PCSRC[x.pcSrc] + ' selects ' + pcName + ' = ' + hx(x.nextPC, 3) + '.'); w('pcsrc', jumpy ? 'ev' : 'on', PCSRC[x.pcSrc] + ' (' + pcName + ')'); w('pcmux_pc', jumpy ? 'ev' : 'on', hx(x.nextPC, 3)); }
+  const useInc = x.pcSrc === 'pc1' || (x.newValid && !x.inject);
+  if (useInc) { c('inc', 'on', hx(x.pc, 3) + ' + 1 = ' + hx(x.pc + 1, 3) + (x.pcSrc === 'pc1' ? ', selected as the next PC' : '') + (x.newValid ? ', and stored in IF/ID as the PC field.' : '.')); w('pc_inc', 'on', hx(x.pc, 3)); }
+  if (x.pcSrc === 'pc1') w('pc1_mux', 'on', hx(x.pc + 1, 3));
+  if (x.newValid || x.inject) {
+    c('pfmux', x.inject ? 'ev' : 'on', x.inject ? 'IntInj = 1: stores PC = ' + hx(x.pc, 3) + ' (the replaced instruction runs after RTI).' : 'Stores PC + 1 = ' + hx(x.pc + 1, 3) + ' as the PC field' + (x.word1 ? ' (A + 2 for the 2-word instruction in Decode: its return or fall-through address).' : '.'));
+    w(x.inject ? 'pc_pf' : 'pc1_pf', x.inject ? 'ev' : 'on', hx(x.inject ? x.pc : x.pc + 1, 3)); w('pf_ifid', x.inject ? 'ev' : 'on', hx(x.inject ? x.pc : x.pc + 1, 3));
+    if (x.newValid) w('valid', 'on', '1');
+  } else if (!x.stall) w('valid', 'ev', '0 → Decode gets a NOP next cycle');
+  if (x.inject) w('intinj', 'ev', '1');
+  if (x.jumpAny) { w('jtarget', 'ev', hx(x.nextPC, 3)); w('jumpid', 'ev', x.jumpID ? 'JumpID = 1' : 'IsJcc = 1 (predicted taken)'); }
+  else if (x.issued && x.dc.isJcc) w('jumpid', 'on', 'IsJcc = 1, PredT = ' + x.predT);
+  if (x.taken) { w('redirt', 'ev', hx(x.target, 3)); w('mispred', 'ev', '1'); }
+  if (x.loadPC) w('q_pc', 'ev', hx(s0.q & 0xFFF, 3));
+  if (x.retLoad || x.vecRead) w('lpc', 'ev', x.retLoad ? 'LoadPC (' + x.w.c.name + ')' : 'VecRead (' + x.w.text + ')');
+  if (x.stall || x.word1 || x.immWait0 || x.stopNow) w('stall', x.stall || x.word1 ? 'ev' : 'on', [x.stall && 'Stall', x.stopNow && 'StopFetch', x.word1 && '2nd-word fetch', x.immWait0 && x.issued && 'ImmWait'].filter(Boolean).join(' · '));
+  // BHT
+  if (DYN) {
+    const bi = x.bhtIdx, ctr = s0.bht[bi];
+    T.bht = 'ctr[' + bi + '] = ' + b2(ctr) + ' → ' + (x.predT ? 'T' : 'NT');
+    const used = x.issued && x.dc.isJcc;
+    c('bht', used || x.bhtUpd ? 'ev' : 'on', 'Read with PC[3:0] = ' + bi + ': counter ' + b2(ctr) + ', PredT = ' + x.predT + (used ? '. ' + x.meta.text + ' is in its ImmWait cycle, so the prediction is used' + (x.predT ? ': JumpAny.' : ': fall through.') : '. No JZ/JN/JC is issuing, so PredT is not used.') +
+      (x.bhtUpd ? ' Update from EX2: counter ' + x.bhtUpd.i + ' ' + b2(x.bhtUpd.o) + ' → ' + b2(x.bhtUpd.n) + ' (Actual = ' + x.actual + ').' : ''));
+    w('bht_rd', 'on', String(bi)); if (used) w('predt', 'ev', String(x.predT));
+    if (x.issued) w('pred_ide', 'on', String(x.predT));
+    if (x.bhtUpd) { w('bht_upd', 'ev', 'idx ' + x.bhtUpd.i + ', Actual ' + x.actual); w('pcf_bu', 'on', String(x.bhtUpd.i)); }
+  }
+  // interrupt / reset / halt control
+  const ircEv = x.intrIn || x.inject || s0.intPending || x.hlt || s0.halted || x.vecRead;
+  T.irc = s0.halted ? 'halted' : x.inject ? 'inject!' : s.intPending ? 'INTR flag = 1' : x.vecRead ? 'VecSel = ' + x.vecSel : 'idle';
+  if (ircEv) {
+    const b = [];
+    if (s0.halted) b.push('The halt flip-flop is set: the CPU is stopped until reset.');
+    if (x.intrIn) b.push(s0.halted ? 'INTR.IN is high but ignored (halted).' : 'INTR.IN is high: the INTR flag is set.');
+    if (x.inject) b.push('An interrupt is waiting and nothing blocks it, so IntInj = 1: IF/ID gets the HW-INT slot with PC field = PC.');
+    else if (s0.intPending && !s0.halted) b.push('An interrupt is waiting, but IntInj is blocked: ' + (x.blockWhy || 'its HW-INT is already in flight') + '.');
+    if (s0.intPending && !s.intPending) b.push('The HW-INT is in EX2 and can no longer be flushed: the INTR flag clears.');
+    if (x.vecRead) b.push('VecSel tells the vector block this is ' + (x.vecSel === 'hw' ? 'the hardware interrupt (address 1)' : 'an INT instruction (address 2 + IntIdx)') + '.');
+    if (x.hlt) b.push('HaltSet: HLT has reached WB, so the halt flip-flop sets at this edge.');
+    c('irc', 'ev', b.join(' '));
+  }
+  if (x.intrIn) { w('intr_in', 'ev', '1'); c('intrin', 'ev', 'INTR.IN is high this cycle.'); }
+  if (x.hlt) w('haltset', 'ev', '1');
+  if (s0.halted) w('rsthalt', 'ev', 'Halt = 1');
+  if (s0.intPending && !s0.halted) { w('intreq', 'ev', '1'); if (x.blockWhy) w('blockers', 'ev', x.blockWhy); }
+  if (x.vecRead) {
+    T.vec = '→ ' + x.vecAddr; c('vec', 'ev', (x.vecSel === 'hw' ? 'Hardware interrupt → address 1.' : 'INT ' + (x.vecAddr - 2) + ' → address 2 + ' + (x.vecAddr - 2) + ' = ' + x.vecAddr + '.'));
+    w('vecread', 'ev', '1'); w('vecsel', 'ev', x.vecSel === 'hw' ? 'hardware interrupt' : 'INT instruction'); w('vec_amux', 'ev', hx(x.vecAddr, 3));
+    if (x.vecSel === 'int') w('intidx', 'ev', String(x.vecAddr - 2));
+  }
+  // memory port
+  const used = x.ramOp !== 'idle';
+  T.asl = 'AddrSel = ' + x.addrSel + ' (' + ['fetch', 'vector', 'MEM stage'][x.addrSel] + ')';
+  T.ram = {fetch: 'fetch M[' + hx(x.ramAddr, 3) + ']', idle: 'no useful read', vec: 'vector read M[' + x.ramAddr + ']', read: 'MEM reads M[' + hx(x.ramAddr, 3) + ']', write: 'MEM writes M[' + hx(x.ramAddr, 3) + ']'}[x.ramOp];
+  if (used) {
+    const ev = x.addrSel !== 0;
+    c('asl', ev ? 'ev' : 'on', 'MemOp = ' + (x.memop ? 1 : 0) + ', VecRead = ' + (x.vecRead ? 1 : 0) + ' → AddrSel = ' + x.addrSel + ' (' + ['fetch gets the memory', 'vector read', 'the Memory stage gets the memory; fetch waits'][x.addrSel] + ').');
+    c('amux', ev ? 'ev' : 'on', 'Sends ' + ['PC', 'the vector address', 'MemAddr from EX2/MEM'][x.addrSel] + ' = ' + hx(x.ramAddr, 3) + ' to the memory.');
+    w('addrsel', ev ? 'ev' : 'on', x.addrSel + ' (' + ['fetch', 'vector', 'MEM'][x.addrSel] + ')'); w('amux_ram', ev ? 'ev' : 'on', hx(x.ramAddr, 3));
+    if (x.addrSel === 0) w('pc_addr', 'on', hx(x.pc, 3));
+  }
+  if (x.memop) { w('memrw', 'ev', x.memWrite ? 'MemWrite = 1' : 'MemRead = 1'); w('memop', 'ev', '1'); w('memaddr_amux', 'ev', hx(x.memAddr, 3)); }
+  if (x.memWrite) w('wrdata', 'ev', hx(x.wrData));
+  const qUse = [];
+  if (x.src === 'q' && x.meta) qUse.push('Decode reads it as the instruction');
+  if (x.holdEn) qUse.push('IR Hold copies it');
+  if (x.issued && x.dc.hasImm) qUse.push('it is word 2: ID/EX1.Imm takes it' + (x.jumpAny ? ' and q[11:0] is the jump target' : ''));
+  if (x.mtor) qUse.push('WB writes it to R' + x.w.rdst + ' (load data)');
+  if (x.loadPC) qUse.push('LoadPC puts it in PC');
+  if (used || qUse.length) c('ram', used ? (x.ramOp === 'fetch' ? 'on' : 'ev') : 'on',
+    ({fetch: 'Reads M[' + hx(x.ramAddr, 3) + '] (' + st.IF.text + '); the word appears on q next cycle.', idle: 'No useful read this cycle (' + (x.stall ? 'Decode is stalled' : x.stopWhy) + ').', vec: 'Vector read of M[' + x.ramAddr + ']; next cycle LoadPC copies q into PC.', read: 'The Memory stage reads M[' + hx(x.ramAddr, 3) + ']; the data is on q next cycle, in WB.', write: 'The Memory stage writes M[' + hx(x.ramAddr, 3) + '] ← ' + hx(x.wrData) + '.'}[x.ramOp]) +
+    ' Right now q = ' + hx(s0.q) + ' (' + s0.qWhat + ')' + (qUse.length ? ': ' + qUse.join(', ') + '.' : ', not used.'));
+  if (x.src === 'q' && x.meta) w('q_isel', x.flushedD ? 'ev' : 'on', hx(s0.q));
+  if (x.holdEn) w('q_irh', 'ev', hx(s0.q));
+  if (x.issued && x.dc.hasImm) w('imm_ide', 'on', hx(s0.q));
+  if (x.mtor) w('q_wb', 'on', hx(s0.q));
+  /* ---------- Decode ---------- */
+  const iv = x.iv, meta = x.meta, dc = x.dc;
+  if (iv) {
+    c('ifid', iv.intInj ? 'ev' : 'on', 'Holds ' + iv.text + ': PC field = ' + hx(iv.pcf, 3) + ', Valid = 1, IntInj = ' + iv.intInj + '.' + (x.src === 'hold' ? ' Decode reads IR Hold this cycle, so only the PC field is used.' : ''));
+    w('ifid_hdu', 'on', 'Valid 1 · IntInj ' + iv.intInj);
+  }
+  if (meta) {
+    const sel = {q: 0, nop: 1, hw: 2, hold: 3}[x.src];
+    c('isel', x.src === 'q' ? 'on' : 'ev', 'InstrSel = ' + sel + ': Decode works on ' + {q: 'q, the fetched word', hw: 'the HW-INT pseudo-instruction (IntInj = 1)', hold: 'IR Hold (UseHold = 1)'}[x.src] + ' = ' + hx(x.word) + '.');
+    w('instrsel', x.src === 'q' ? 'on' : 'ev', sel + ' (' + {q: 'q', hw: 'HW-INT', hold: 'IR Hold'}[x.src] + ')');
+    if (x.src === 'hw') { c('khw', 'ev', 'Fed to Decode in place of the fetched word.'); w('hw_isel', 'ev', hx(HWI)); }
+    if (x.src === 'hold') { c('irh', 'ev', 'Gives ' + meta.text + ' (' + hx(x.word) + ') back to Decode' + (x.immWait0 ? ', while q holds its word 2 (ImmWait).' : '.')); w('irh_isel', 'ev', hx(x.word)); }
+    const st2 = x.flushedD ? 'ev' : 'on';
+    T.cu = dc.name; c('cu', st2, 'Decodes ' + meta.text + '. Control word: ' + ctlSummary(dc) + '. HasImm = ' + dc.hasImm + ', UsesRs1 = ' + dc.u1 + ', UsesRs2 = ' + dc.u2 + '.' + (x.flushedD ? ' It is on the wrong path, so the bubble mux zeros it.' : x.word1 ? ' This is word 1, so the bubble mux sends zeros until word 2 arrives.' : ''));
+    w('op_cu', st2, String(x.f.op) + ' (' + dc.name + ')'); w('ctrl_bmux', st2, ctlSummary(dc));
+    w('isret', st2, 'HasImm ' + dc.hasImm + ' · UsesRs ' + dc.u1 + dc.u2 + ' · stop ' + dc.stop);
+    if (dc.u1 || dc.u2) w('rs_hdu', st2, (dc.u1 ? 'Rs1 = R' + x.f.r1 : '') + (dc.u1 && dc.u2 ? ', ' : '') + (dc.u2 ? 'Rs2 = R' + x.f.r2 : ''));
+    if (x.issued) {
+      c('bmux', 'on', 'Passes the control word into ID/EX1: ' + meta.text + ' moves to EX1 next cycle.'); w('bmux_ide', 'on', dc.name);
+      if (dc.u1) { w('rs1_rf', 'on', 'R' + x.f.r1); w('d1_ide', 'on', hx(s.p1.d1)); }
+      if (dc.u2) { w('rs2_rf', 'on', 'R' + x.f.r2); w('d2_ide', 'on', hx(s.p1.d2)); }
+      if (dc.rw1) w('rdst_ide', 'on', 'R' + x.f.rd);
+      if (dc.u1 || dc.rw2) w('rs1_ide', 'on', 'R' + x.f.r1);
+      if (dc.u2) w('rs2_ide', 'on', 'R' + x.f.r2);
+      if (dc.storeSel || dc.isJcc) w('pcf_ide', 'on', hx(s.p1.pcf, 3));
+    } else {
+      c('bmux', 'ev', 'Outputs all zeros: EX1 gets a bubble next cycle.'); c('kzero', 'ev', 'Selected: a bubble.'); w('zero_bmux', 'ev', '0'); w('bubble', 'ev', '1');
+    }
+    if (x.stall) w('hzfb', 'ev', x.stall.p.text + ' (' + x.stall.where + ') writes R' + x.stall.reg);
+    if (x.holdEn) { w('holden', 'ev', '1'); c('irh', 'ev', 'HoldEn = 1: copies q = ' + hx(s0.q) + ' (' + meta.text + ') before the memory output changes' + (x.word1 ? ' (word 1 of a 2-word instruction).' : ' (first stall cycle).')); }
+  } else {
+    c('knop', 'on', 'IF/ID is not valid, so Decode gets a NOP.'); w('nop_isel', 'on', 'NOP');
+  }
+  if (x.flushedD || (x.taken && x.useHold0)) w('flush', 'ev', '1');
+  const hzBits = [];
+  if (x.stall) hzBits.push((x.stall.kind === 'load' ? 'LOAD-USE: ' : 'SWAP: ') + x.stall.p.text + ' in ' + x.stall.where + ' writes R' + x.stall.reg + ', which ' + meta.text + ' really reads (UsesRs). Stall: PC and IF/ID hold, a bubble goes to EX1' + (x.holdEn ? ', HoldEn copies q into IR Hold.' : ', IR Hold keeps it.'));
+  if (x.word1) hzBits.push('2-WORD: ' + meta.text + ' has HasImm = 1 and ImmWait = 0, so word 1 waits in IR Hold, a bubble goes to EX1 and ' + (x.fetchOK ? 'PC keeps running: ImmWait ← 1.' : 'word 2 could not be fetched this cycle.'));
+  if (x.issued && x.immWait0) hzBits.push('ImmWait = 1: word 2 is on q, so ' + meta.text + ' issues from IR Hold with Imm = q; ImmWait and UseHold clear.');
+  if (x.flushedD || (x.taken && x.useHold0)) hzBits.push('FLUSH: Mispredict in EX2, so Decode\'s instruction is a bubble and ImmWait / UseHold clear.');
+  if (x.memop) hzBits.push('MemOp: the memory is busy, so IF/ID Valid ← 0 (one NOP in Decode next cycle).');
+  if (x.stopNow) hzBits.push(dc.name + ' in Decode: fetch stops until it finishes.');
+  else if (x.stopFlight) hzBits.push('Fetch stays stopped: ' + x.stopFlight.text + ' is in flight.');
+  T.hdu = x.stall ? 'STALL (' + x.stall.kind + ')' : x.word1 ? 'word 1: ImmWait ← ' + x.immWaitNext : x.flushedD ? 'FLUSH' : x.memop ? 'MemOp' : x.stopNow || x.stopFlight ? 'fetch stopped' : meta ? 'no hazard' : '—';
+  if (meta || hzBits.length) c('hdu', hzBits.length ? 'ev' : 'on', hzBits.length ? hzBits.join(' ') : 'No hazard: ' + meta.text + ' goes on. It checked the loads in ID/EX1 and EX1/EX2 and the SWAPs in ID/EX1..EX2/MEM against the registers it really reads.');
+  const rfR = [], rfW = [];
+  if (x.issued && dc.u1) rfR.push('R' + x.f.r1); if (x.issued && dc.u2) rfR.push('R' + x.f.r2);
+  if (x.rw1) rfW.push('R' + x.w.rdst); if (x.rw2) rfW.push('R' + x.w.rsrc);
+  T.rf = (rfR.length ? 'rd ' + rfR.join(',') : '') + (rfR.length && rfW.length ? ' · ' : '') + (rfW.length ? 'wr ' + rfW.join(',') : '');
+  if (rfR.length || rfW.length) c('rf', 'on', [rfW.length ? 'Writes (first half): ' + (x.rw1 ? 'R' + x.w.rdst + ' ← ' + hx(x.wbVal) : '') + (x.rw2 ? (x.rw1 ? ', ' : '') + 'R' + x.w.rsrc + ' ← ' + hx(x.w.d2) : '') + '.' : '', rfR.length ? 'Reads (second half): ' + rfR.map(rr => rr + ' = ' + hx(s.R[+rr.slice(1)])).join(', ') + '.' : ''].filter(Boolean).join(' '));
+  /* ---------- Execute 1 ---------- */
+  const e1 = x.e1, ex = x.ex;
+  if (e1) {
+    const on = x.taken ? 'ev' : 'on', ec = e1.c, fl = x.taken ? ' (flushed: nothing is kept)' : '';
+    c('idex', on, 'Feeds ' + e1.text + ' into EX1.');
+    const anyFwd = (ex.useA && ex.sa) || (ex.useB && ex.sb);
+    if (ex.useA || ex.useB) {
+      w('rs_fu', 'on', 'R' + e1.rs1 + ', R' + e1.rs2);
+      T.fu = 'A: ' + (ex.useA ? ['RF', 'EX1/EX2', 'EX2/MEM', 'WB'][ex.sa] : '—') + ' · B: ' + (ex.useB ? ['RF', 'EX1/EX2', 'EX2/MEM', 'WB'][ex.sb] : '—');
+      c('fu', anyFwd && !x.taken ? 'fw' : on, 'FwdA = ' + (ex.useA ? ex.sa + ' (' + FWN[ex.sa] + ')' : 'unused') + ', FwdB = ' + (ex.useB ? ex.sb + ' (' + FWN[ex.sb] + ')' : 'unused') + '. ' + fwdWhy(e1, s0));
+      w('fwdbus', anyFwd ? 'fw' : 'on', [[s0.p2, 'EX1/EX2'], [s0.p3, 'EX2/MEM'], [s0.p4, 'MEM/WB']].map(([p, n]) => n + ': ' + (p && p.c.rw1 ? 'R' + p.rdst : '—')).join(' · '));
+    }
+    const tapV = [null, s0.p2 && s0.p2.result, s0.p3 && s0.p3.result, x.wbVal];
+    if (ex.useA) {
+      c('fa', ex.sa && !x.taken ? 'fw' : on, 'A = ' + hx(ex.A) + ' from ' + FWN[ex.sa] + '.' + fl); w('fwda', ex.sa ? 'fw' : 'on', ex.sa + ' (' + FWN[ex.sa] + ')');
+      if (!ex.sa) w('d1_fa', on, hx(ex.A)); else w('fwd' + ex.sa, 'fw', hx(tapV[ex.sa]));
+      if (ec.alu) w('fa_alu', on, hx(ex.A));
+    }
+    if (ex.useB) {
+      c('fb', ex.sb && !x.taken ? 'fw' : on, 'B = ' + hx(ex.Bf) + ' from ' + FWN[ex.sb] + '.' + fl); w('fwdb', ex.sb ? 'fw' : 'on', ex.sb + ' (' + FWN[ex.sb] + ')');
+      if (!ex.sb) w('d2_fb', on, hx(ex.Bf)); else w('fwd' + ex.sb, 'fw', hx(tapV[ex.sb]));
+      if (ec.alu && !ec.aluSrc && ec.alu !== 'PASSA') w('fb_asrc', on, hx(ex.Bf));
+      if ((ec.memWrite && !ec.storeSel) || ec.rw2) w('fb_st', on, hx(ex.Bf));
+    }
+    if (ec.alu && (ec.aluSrc || ex.useB) && ec.alu !== 'PASSA') {
+      c('asrc', on, 'AluSrc = ' + (ec.aluSrc ? 1 : 0) + ': B = ' + (ec.aluSrc ? 'Imm ' + hx(ex.B) : 'the forwarded register ' + hx(ex.B)) + '.');
+      w('alusrc', on, ec.aluSrc ? '1 (Imm)' : '0 (register)'); w('asrc_alu', on, hx(ex.B)); if (ec.aluSrc) w('imm_asrc', on, hx(ex.B));
+    }
+    if (ec.alu) {
+      T.alu = (ec.alu === 'PASSA' ? 'pass A' : ec.alu === 'PASSB' ? 'pass B' : ec.alu) + ' = ' + hx(ex.r.r);
+      const sym = OPSYM[ec.alu], expr = ec.alu === 'PASSA' ? 'passes A = ' + hx(ex.A) : ec.alu === 'PASSB' ? 'passes B = ' + hx(ex.B) : ec.alu === 'NOT' ? '~' + hx(ex.A) : ec.alu === 'INC' ? hx(ex.A) + ' + 1' : hx(ex.A) + ' ' + sym + ' ' + hx(ex.B);
+      c('alu', on, ec.alu + ': ' + expr + ' = ' + hx(ex.r.r) + '. Flags Z' + ex.r.z + ' N' + ex.r.n + ' C' + ex.r.c + (ec.flagEn ? '' : ' (not written: FlagEn = 0)') + '.' + (ec.addrSrc === 'base' ? ' For ' + ec.name + ' the ALU only passes the base (Pass-A); EX2 adds the offset.' : '') + (ec.intVec ? ' INT passes its index through (Pass-B), to be used as IntIdx in WB.' : '') + fl);
+      w('aluop', on, ec.alu); if (!ec.inSel) w('alu_rmux', on, hx(ex.r.r));
+    }
+    if (ec.inSel) { c('inport', on, 'Sampled: ' + hx(s0.IN) + '.'); w('in_rmux', on, hx(s0.IN)); }
+    if (ec.alu || ec.inSel) { c('rmux', on, 'InSel = ' + ec.inSel + ': Result = ' + hx(ex.result) + (ec.inSel ? ' (IN.PORT).' : ' (ALU).')); w('insel', on, String(ec.inSel)); if (!x.taken) w('rmux_exex', 'on', hx(ex.result)); }
+    if (ec.flagEn) w('flags', on, 'Z' + ex.r.z + ' N' + ex.r.n + ' C' + ex.r.c);
+    if (ec.flagEn || ec.setc) w('flagen', on, ec.setc ? 'SETC' : 'FlagEn = ' + ['z', 'n', 'c'].filter(f => ec.flagEn[f]).join('').toUpperCase());
+    if (!x.taken) {
+      w('ctrl_x', 'on', ec.name + (DYN ? ', Pred ' + e1.pred : ''));
+      if (ec.storeSel || ec.isJcc) w('pcf_x', 'on', hx(e1.pcf, 3));
+      if (ec.rw1) w('rdst_x', 'on', 'R' + e1.rdst);
+      if (ec.rw2) w('rsrc_x', 'on', 'R' + e1.rs1);
+      if (ec.isJcc || ec.addrSrc === 'base') w('imm_exex', 'on', hx(e1.imm & 0xFFF, 3));
+    } else w('flush', 'ev', '1');
+  }
+  // flags
+  if (x.ccrWhy.length || x.ccrBlocked) {
+    const b = [];
+    if (x.ccrWhy.includes('restore')) b.push('RTI restores the saved flags');
+    if (x.ccrWhy.includes('flags')) b.push(e1.text + ' writes its flags (FlagEn)');
+    if (x.ccrWhy.includes('setc')) b.push('SETC sets C');
+    if (x.ccrWhy.includes('clr')) b.push('ClrFlag clears ' + x.clr + ' (the branch was taken)');
+    if (x.ccrBlocked) b.push(e1.text + ' is flushed, so its flags are blocked');
+    c('ccru', x.ccrBlocked || x.clr || x.ccrWhy.includes('restore') ? 'ev' : 'on', b.join('; ') + '. CCR ' + flg(s0.Z, s0.N, s0.C) + ' → ' + flg(s.Z, s.N, s.C) + '.');
+    if (x.ccrWhy.length) { w('ccru_ccr', 'on', flg(s.Z, s.N, s.C)); c('ccr', x.clr ? 'ev' : 'on', 'Now ' + flg(s0.Z, s0.N, s0.C) + '; becomes ' + flg(s.Z, s.N, s.C) + ' at the clock edge.'); }
+  }
+  /* ---------- Execute 2 ---------- */
+  const e2 = x.e2;
+  if (e2) {
+    const ec = e2.c;
+    c('exex', x.taken ? 'ev' : 'on', 'Feeds ' + e2.text + ' into EX2.');
+    T.bu = ec.isJcc ? ec.cond + ' = ' + x.actual + (x.taken ? ' → MISPREDICT' : ' → right') : '—';
+    if (ec.isJcc) {
+      const pred = DYN ? e2.pred : 0;
+      c('bu', x.taken ? 'ev' : 'on', ec.name + ': Actual = ' + ec.cond + ' = ' + x.actual + ', Pred = ' + pred + (DYN ? '' : ' (static: always not taken)') + ' → ' + (x.taken ? 'MISPREDICT: PC ← RedirTarget = ' + hx(x.target, 3) + ' and IF/ID, ID/EX1, EX1/EX2 are flushed.' : 'the prediction was right, nothing is lost.') + (x.clr ? ' ClrFlag = IsJcc · Actual = 1: ' + x.clr + ' is cleared.' : ''));
+      w('isjcc', x.taken ? 'ev' : 'on', ec.name + ' (' + ec.cond + ')' + (DYN ? ', Pred ' + pred : '')); w('ccr_bu', 'on', flg(s0.Z, s0.N, s0.C));
+      if (!C.ccr) c('ccr', 'on', 'Read by the branch unit: ' + flg(s0.Z, s0.N, s0.C) + '.');
+      if (x.taken) {
+        w('flush', 'ev', '1'); w('mispred', 'ev', '1');
+        c('rmx', 'ev', 'Pred = ' + pred + ' selects ' + (pred ? 'the PC field ' + hx(e2.pcf, 3) + ' (fall-through: predicted taken, but not taken).' : 'Imm[11:0] = ' + hx(e2.imm12, 3) + ' (the target: predicted not taken, but taken).'));
+        w(pred ? 'rmx_pcf' : 'rmx_imm', 'ev', hx(pred ? e2.pcf : e2.imm12, 3)); if (DYN) w('rmx_sel', 'ev', String(pred));
+      }
+      if (x.clr) w('clrflag', 'ev', ec.cond + ' ← 0');
+    }
+    if (ec.spOp) {
+      c('sp', 'on', ec.spOp + ': SP ' + x.spOld + ' → ' + x.spNew + '.'); c('spu', 'on', ec.spOp === 'push' ? 'SP − 1 = ' + x.spNew : 'SP + 1 = ' + x.spNew + ' (also the pop address).');
+      w('spop', 'on', ec.spOp); w('sp_spu', 'on', String(x.spOld)); w('spu_sp', 'on', String(x.spNew));
+      if (ec.spOp === 'push') w('sp_as', 'on', String(x.spOld & 0xFFF)); else w('spu_as', 'on', String(x.spNew & 0xFFF));
+    }
+    if (ec.addrSrc === 'base') { c('addr', 'on', hx(e2.result) + ' + ' + hx(e2.imm12, 3) + ' = ' + hx(x.e2addr, 3) + ' (12-bit address).'); w('res_addr', 'on', hx(e2.result)); w('imm_addr', 'on', hx(e2.imm12, 3)); w('addr_as', 'on', hx(x.e2addr, 3)); }
+    if (ec.addrSrc) { const v = {base: 0, sp: 1, sp1: 2}[ec.addrSrc]; c('asmux', 'on', 'AddrSrc = ' + v + ' → MemAddr = ' + hx(x.e2addr, 3) + '.'); w('addrsrc', 'on', v + ' (' + {base: 'Rs + Offset', sp: 'SP', sp1: 'SP + 1'}[ec.addrSrc] + ')'); w('as_mem', 'on', hx(x.e2addr, 3)); }
+    if (ec.saveCCR) { c('sccr', 'ev', 'Saves ' + flg(s0.Z, s0.N, s0.C) + ' (' + ec.name + ').'); w('saverest', 'ev', 'SaveCCR'); w('ccr_sccr', 'ev', flg(s0.Z, s0.N, s0.C)); if (!C.ccr) c('ccr', 'on', 'Copied into Saved CCR.'); }
+    if (ec.restoreCCR) { c('sccr', 'ev', 'Gives back ' + flg(s0.sZ, s0.sN, s0.sC) + ' to the CCR (RTI).'); w('saverest', 'ev', 'RestoreCCR'); w('sccr_ccru', 'ev', flg(s0.sZ, s0.sN, s0.sC)); }
+    w('ctrl_m', 'on', ec.name);
+    if (ec.storeSel) w('pcf_m', 'on', hx(e2.pcf, 3));
+    if (ec.rw1 || ec.outEn || ec.intVec) w('res_m', 'on', hx(e2.result));
+    if ((ec.memWrite && !ec.storeSel) || ec.rw2) w('d2_m', 'on', hx(e2.d2));
+    if (ec.rw1) w('rdst_m', 'on', 'R' + e2.rdst); if (ec.rw2) w('rsrc_m', 'on', 'R' + e2.rsrc);
+  }
+  /* ---------- Memory ---------- */
+  const m = x.m;
+  if (m) {
+    const ec = m.c;
+    c('exmem', x.memop ? 'ev' : 'on', 'Feeds ' + m.text + ' into MEM.');
+    if (x.memWrite) {
+      c('ssel', 'ev', 'StoreSel = ' + (ec.storeSel ? 1 : 0) + ': writes ' + (ec.storeSel ? 'the PC field ' + hx(m.pcf, 3) + ', zero-extended to 32 bits' : 'the register value ' + hx(m.d2)) + '.');
+      w('storesel', 'ev', ec.storeSel ? '1 (PC field)' : '0 (Data2)'); w(ec.storeSel ? 'pcf_ssel' : 'd2_ssel', 'ev', hx(ec.storeSel ? m.pcf : m.d2));
+    }
+    w('ctrl_wb', 'on', ec.name);
+    if (ec.rw1 || ec.outEn || ec.intVec) w('res_wb', 'on', hx(m.result));
+    if (ec.rw2) { w('d2_wb', 'on', hx(m.d2)); w('rsrc_wb', 'on', 'R' + m.rsrc); }
+    if (ec.rw1) w('rdst_wb', 'on', 'R' + m.rdst);
+  }
+  /* ---------- Write-back ---------- */
+  const wb = x.w;
+  if (wb) {
+    const ec = wb.c;
+    c('memwb', ec.retLoad || ec.intVec || ec.isHLT ? 'ev' : 'on', 'Feeds ' + wb.text + ' into WB.');
+    if (ec.rw1) {
+      c('wbmux', 'on', 'MtoR = ' + (ec.mtor ? 1 : 0) + ': writes ' + (ec.mtor ? 'the memory data on q = ' + hx(x.wbVal) : 'the result ' + hx(x.wbVal)) + '. The same value feeds forwarding tap 3.');
+      w('mtor', 'on', String(ec.mtor)); if (!ec.mtor) w('res_wbmux', 'on', hx(wb.result));
+      w('wbdata', 'on', hx(x.wbVal)); w('rdst_rf', 'on', 'R' + wb.rdst);
+    }
+    if (ec.rw2) { w('rsrc_rf', 'on', 'R' + wb.rsrc); w('d2_rf', 'on', hx(wb.d2)); }
+    if (ec.rw1 || ec.rw2) w('regw', 'on', 'RegWrite1 = ' + ec.rw1 + ', RegWrite2 = ' + ec.rw2);
+    if (ec.outEn) { c('outp', 'ev', 'OutEn = 1: OUT.PORT ← ' + hx(wb.result) + '.'); w('outen', 'ev', '1'); w('res_out', 'ev', hx(wb.result)); w('out_pin', 'ev', hx(wb.result)); c('outpin', 'ev', 'Now shows ' + hx(wb.result) + ' from the next cycle on.'); }
+  }
+  return {C, W, V, T, N};
+}
+const OPSYM = {ADD: '+', SUB: '−', AND: '&', SHL: '<<', SHR: '>>'};
+function fwdWhy(e1, s0) {
+  return [[s0.p2, 'EX1/EX2'], [s0.p3, 'EX2/MEM'], [s0.p4, 'MEM/WB']].map(([p, n]) => n + ': ' + (p ? p.text + (p.c.rw1 ? ' writes R' + p.rdst : ' writes nothing') : 'empty')).join('; ') + '. The newest match wins.';
+}
+function ctlSummary(c) {
+  const b = [];
+  if (c.alu) b.push('AluOp = ' + c.alu); if (c.aluSrc) b.push('AluSrc = Imm'); if (c.inSel) b.push('InSel');
+  if (c.flagEn) b.push('FlagEn = ' + ['z', 'n', 'c'].filter(f => c.flagEn[f]).join('').toUpperCase()); if (c.setc) b.push('SETC');
+  if (c.isJcc) b.push('IsJcc (' + c.cond + ')'); if (c.jump) b.push('JumpID'); if (c.spOp) b.push('SPOp = ' + c.spOp); if (c.addrSrc) b.push('AddrSrc = ' + c.addrSrc);
+  if (c.saveCCR) b.push('SaveCCR'); if (c.restoreCCR) b.push('RestoreCCR'); if (c.memRead) b.push('MemRead'); if (c.memWrite) b.push('MemWrite'); if (c.storeSel) b.push('StoreSel');
+  if (c.rw1) b.push('RegWrite1'); if (c.rw2) b.push('RegWrite2'); if (c.mtor) b.push('MtoR'); if (c.outEn) b.push('OutEn'); if (c.retLoad) b.push('IsRetLoad'); if (c.intVec) b.push('IsIntVec'); if (c.isHLT) b.push('IsHLT');
+  return b.length ? b.join(' · ') : 'all zero (does nothing later)';
+}
+
+/* ===== drawing ===== */
+const CMAP = {}, WMAP = {}, NS = 'http://www.w3.org/2000/svg';
+COMPS.forEach(c => CMAP[c.id] = c);
+BARS.forEach(([id, label, x]) => CMAP[id] = Object.assign({id, kind: 'bar', x, y: 150, w: 26, h: 565, title: label, bar: 1}, BARINFO[id]));
+WIRES.forEach(w => { WMAP[w.id] = w; w.toL = [].concat(w.to); w.fromL = [].concat(w.from); });
+const KIND = {d: 'data bus', c: 'control signal', h: 'hazard-unit signal', f: 'forwarding'};
+const SNAME = {IF: 'Fetch', ID: 'Decode', EX1: 'Execute 1', EX2: 'Execute 2', MEM: 'Memory', WB: 'Write-back'};
+const VBW = 2500, VBX = -14, VBY = -84, VBH = 1300;
+function buildDP() {
+  const E = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  let bg = '', bars = '', wires = '', hits = '', comps = '', labs = '';
+  STAGES.forEach(([id, name, x0, x1]) => {
+    bg += `<rect class="stbg" x="${x0}" y="-84" width="${x1 - x0}" height="866"/>` +
+      `<text class="hd" x="${(x0 + x1) / 2}" y="-56" text-anchor="middle">${name}</text><text class="si" id="h-${id}" x="${(x0 + x1) / 2}" y="-30" text-anchor="middle">—</text>`;
+  });
+  bg += `<text class="memlab" x="20" y="890">Shared memory system: Fetch, vector reads and the Memory stage take turns on one port</text>`;
+  BARS.forEach(([id, label, x]) => {
+    bars += `<g class="cmp bar" id="c-${id}" data-k="c:${id}"><rect x="${x}" y="150" width="26" height="565" rx="3"/>` +
+      (BARFIELDS[id] || []).filter(Boolean).map((f, i) => `<text class="bf" x="${x + 13}" y="${166 + i * 12}" text-anchor="middle">${f}</text>`).join('') + '</g>' +
+      `<text class="bn" x="${x + 13}" y="-56" text-anchor="middle">${label}</text>`;
+  });
+  WIRES.forEach(w => {
+    const ps = (w.p || []).map(d => `<path d="${d}"/>`).join('') + (w.t || []).map(d => `<path class="n" d="${d}"/>`).join('');
+    const js = (w.j || []).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.6"/>`).join('');
+    wires += `<g class="wr k${w.k}${w.pred ? ' pred' : ''}" id="w-${w.id}">${ps}${js}</g>`;
+    hits += `<g class="hit" data-k="w:${w.id}">` + [...(w.p || []), ...(w.t || [])].map(d => `<path d="${d}"/>`).join('') + '</g>';
+    if (w.lab) labs += `<text class="wl${w.pred ? ' pred' : ''}" id="l-${w.id}" x="${w.lab[0]}" y="${w.lab[1]}">${E(w.lab[2])}</text>`;
+  });
+  COMPS.forEach(c => {
+    const {x, y, w, h} = c; let g = '';
+    if (c.kind === 'mux') {
+      const ins = Math.min(w * 0.3, h * 0.12);
+      g = `<polygon points="${x},${y} ${x + w},${y + ins} ${x + w},${y + h - ins} ${x},${y + h}"/>` + c.ins.map(([yy, t]) => `<text class="mi" x="${x + 3}" y="${yy + 3.5}">${t}</text>`).join('');
+    } else if (c.kind === 'hmux') {
+      g = `<polygon points="${x + 6},${y} ${x + w - 6},${y} ${x + w},${y + h} ${x},${y + h}"/>` + c.ins.map(([xx, t]) => `<text class="mi" x="${xx - 2.5}" y="${y + h - 3}">${t}</text>`).join('');
+    } else if (c.kind === 'alu') {
+      g = `<polygon points="1140,275 1250,305 1250,470 1140,500 1140,405 1162,387 1140,369"/><text class="ct" x="1205" y="345" text-anchor="middle">ALU</text>` +
+        `<text class="cl" x="1205" y="430" text-anchor="middle">9 ops</text><text class="lv" id="t-alu" x="1200" y="367" text-anchor="middle"></text>`;
+    } else if (c.kind === 'rf') {
+      const L = [['Read reg 1', 300], ['Read reg 2', 330], ['Wr addr 1', 370], ['Wr data 1', 390], ['Wr addr 2', 420], ['Wr data 2', 440]];
+      g = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/>` + L.map(([t, yy]) => `<text class="pt" x="${x + 4}" y="${yy + 3.5}">${t}</text>`).join('') +
+        `<text class="pt" x="${x + w - 4}" y="323.5" text-anchor="end">Data 1</text><text class="pt" x="${x + w - 4}" y="403.5" text-anchor="end">Data 2</text><text class="pt" x="795" y="463" text-anchor="middle">RegW1/2</text>` +
+        `<text class="ct" x="738" y="338" text-anchor="middle">Register File</text><text class="cl" x="738" y="355" text-anchor="middle">R0 – R7 (8 × 32)</text>` +
+        `<text class="lv" id="t-rf" x="738" y="380" text-anchor="middle"></text><text class="cl" x="738" y="410" text-anchor="middle">write 1st half</text><text class="cl" x="738" y="424" text-anchor="middle">read 2nd half</text>`;
+    } else if (c.kind === 'pin') {
+      g = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}"/><text class="pn" x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle">${c.title}</text>`;
+    } else if (c.kind === 'const') {
+      g = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/><text class="kn" x="${x + w / 2}" y="${y + h / 2 + 3.5}" text-anchor="middle">${c.title}</text>`;
+    } else {
+      const lines = c.lines || [], hasLive = c.live !== undefined, n = lines.length + (hasLive ? 1 : 0);
+      g = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${c.reg ? 3 : 7}"/>`;
+      if (!n) g += `<text class="ct" x="${x + w / 2}" y="${y + h / 2 + 5}" text-anchor="middle">${E(c.title)}</text>`;
+      else {
+        const all = lines.map(l => ['cl', l]); if (hasLive) all.splice(c.live, 0, ['lv', '']);
+        const big = h >= 56, ty = big ? y + 19 : y + 15, step = big ? 15 : 13;
+        g += `<text class="ct" x="${x + w / 2}" y="${ty}" text-anchor="middle">${E(c.title)}</text>` +
+          all.map(([cls, t], i) => `<text class="${cls}"${cls === 'lv' ? ` id="t-${c.id}"` : ''} x="${x + w / 2}" y="${ty + step * (i + 1) + (big ? 2 : 0)}" text-anchor="middle">${E(t)}</text>`).join('');
+      }
+    }
+    comps += `<g class="cmp k-${c.kind}${c.ctl ? ' ctl' : ''}${c.pred ? ' pred' : ''}" id="c-${c.id}" data-k="c:${c.id}"><title>${E(c.name)}</title>${g}</g>`;
+  });
+  const mk = (id, v) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(${v})"/></marker>`;
+  $('dp').setAttribute('viewBox', `${VBX} ${VBY} ${VBW} ${VBH}`);
+  $('dp').innerHTML = `<defs>${mk('m0', '--wire')}${mk('m1', '--ink')}${mk('m2', '--acc')}${mk('m3', '--sup')}${mk('m4', '--pick')}</defs>` + bg + bars + `<g id="wires">${wires}</g><g id="hits">${hits}</g>${comps}<g id="labs">${labs}</g>`;
+}
+let ACT = null;
+function updateDP() {
+  const A = ACT = activity(k), r = res[k];
+  document.querySelectorAll('#dp .cmp').forEach(g => { g.classList.remove('on', 'ev', 'fw'); const s = A.C[g.id.slice(2)]; if (s) g.classList.add(s); });
+  document.querySelectorAll('#dp .wr').forEach(g => { g.classList.remove('on', 'ev', 'fw'); const s = A.W[g.id.slice(2)]; if (s) g.classList.add(s); });
+  document.querySelectorAll('#dp .wl').forEach(t => { t.classList.remove('on', 'ev', 'fw'); const s = A.W[t.id.slice(2)]; if (s) t.classList.add(s); });
+  document.querySelectorAll('#dp .lv').forEach(t => { t.textContent = A.T[t.id.slice(2)] || '—'; });
+  const H = (id, t, ev) => { const e = $('h-' + id); e.textContent = t; e.classList.toggle('ev', !!ev); };
+  if (!r) { ['IF', 'ID', 'EX1', 'EX2', 'MEM', 'WB'].forEach(x => H(x, '—')); H('IF', 'reset: reading M[0]', 1); }
+  else {
+    const st = r.st, x = r.x;
+    H('IF', {fetch: st.IF.text + (st.IF.wrong ? '  ×' : ''), idle: 'fetch stopped', vec: 'vector read M[' + x.ramAddr + ']', read: 'no fetch: memory busy', write: 'no fetch: memory busy'}[st.IF.op], st.IF.op !== 'fetch' || st.IF.wrong || st.IF.inject);
+    H('ID', st.ID.text === '—' ? 'bubble' : st.ID.text + (st.ID.flush ? '  ×' : st.ID.kind === 'stall' ? '  (stall)' : ''), st.ID.flush || st.ID.kind === 'stall');
+    [['EX1', st.EX1], ['EX2', st.EX2], ['MEM', st.MEM], ['WB', st.WB]].forEach(([n, o]) => H(n, o ? o.text + (o.flush ? '  ×' : '') : 'bubble', o && o.flush));
+  }
+  document.querySelectorAll('#dp .pred').forEach(e => e.classList.toggle('absent', !DYN));
+  markPick();
+}
+/* selection, hover, relations */
+let picked = null; // {t: 'c'|'w', id}
+function markPick() {
+  document.querySelectorAll('#dp .pick, #dp .rel').forEach(g => g.classList.remove('pick', 'rel'));
+  if (!picked) return;
+  if (picked.t === 'c') {
+    $('c-' + picked.id) && $('c-' + picked.id).classList.add('pick');
+    WIRES.forEach(w => { if (w.fromL.includes(picked.id) || w.toL.includes(picked.id)) { $('w-' + w.id).classList.add('rel'); const l = $('l-' + w.id); if (l) l.classList.add('rel'); } });
+  } else {
+    const w = WMAP[picked.id]; $('w-' + w.id).classList.add('pick'); const l = $('l-' + w.id); if (l) l.classList.add('pick');
+    [...w.fromL, ...w.toL].forEach(id => { const g = $('c-' + id); if (g) g.classList.add('rel'); });
+  }
+}
+const statusName = {on: 'used', ev: 'event', fw: 'forwarding'};
+const link = (t, id, label) => `<button class="lk" data-p="${t}:${id}">${esc(label)}</button>`;
+function cardFor(p) {
+  const A = ACT;
+  if (p.t === 'c') {
+    const c = CMAP[p.id], s = A.C[p.id];
+    const ins = WIRES.filter(w => w.toL.includes(p.id)), outs = WIRES.filter(w => w.fromL.includes(p.id));
+    const wl = (arr, dir) => arr.length ? '<ul class="io">' + arr.map(w => `<li class="${A.W[w.id] || ''}">${link('w', w.id, w.name)} <span>${dir === 'in' ? 'from ' + w.fromL.map(n => CMAP[n].name).join(', ') : 'to ' + w.toL.map(n => CMAP[n].name).join(', ')}</span></li>`).join('') + '</ul>' : '<p class="mut">none</p>';
+    return `<article class="sel ${s || 'idle'}"><h4>${esc(c.name)}${c.pred && !DYN ? ' (removed: DYN_PRED = false)' : ''}</h4><p class="meta">${SNAME[c.stage]} · ${c.bar ? 'pipeline register' : c.kind === 'mux' || c.kind === 'hmux' ? 'multiplexer' : c.kind === 'pin' ? 'chip pin' : c.kind === 'const' ? 'constant' : 'component'} · <b>${s ? statusName[s] : 'idle'} this cycle</b></p>` +
+      `<h5>Right now</h5><p class="now">${esc(A.N[p.id] || 'Idle this cycle: nothing that passes through here matters right now.')}</p>` +
+      `<h5>Why it matters</h5><p class="why">${esc(c.role)}</p>` + (c.fields ? '<h5>What it stores</h5><ul class="io">' + c.fields.map(f => `<li>${esc(f)}</li>`).join('') + '</ul>' : '') +
+      `<h5>Signals in (${ins.length})</h5>${wl(ins, 'in')}<h5>Signals out (${outs.length})</h5>${wl(outs, 'out')}</article>`;
+  }
+  const w = WMAP[p.id], s = A.W[p.id];
+  return `<article class="sel wire ${s || 'idle'}"><h4>${esc(w.name)}</h4><p class="meta">${KIND[w.k]} · ${w.w} bit${w.w > 1 ? 's' : ''} · <b>${s ? statusName[s] : 'idle'} this cycle</b></p>` +
+    `<p class="route"><span>comes from</span> ${w.fromL.map(id => link('c', id, CMAP[id].name)).join(' ')}<br><span>goes to</span> ${w.toL.map(id => link('c', id, CMAP[id].name)).join(' ')}</p>` +
+    `<h5>Right now</h5><p class="now">${s ? 'Carries ' + esc(A.V[p.id] || '1') + '.' : 'Not used this cycle.'}</p><h5>Why it matters</h5><p class="why">${esc(w.role)}</p></article>`;
+}
+function renderSide() {
+  const A = ACT;
+  const all = Object.keys(CMAP), used = all.filter(id => A.C[id]), idle = all.filter(id => !A.C[id]);
+  const wires = WIRES.filter(w => A.W[w.id]);
+  const mini = id => `<li class="mc ${A.C[id]}" data-p="c:${id}"><b>${esc(CMAP[id].name)}</b><small>${SNAME[CMAP[id].stage]} · ${statusName[A.C[id]]}</small><span>${esc(A.N[id] || '')}</span></li>`;
+  $('side').innerHTML = `<header><b>Guide · cycle ${k}</b><span>Click any box or wire in the drawing (or a name here) to see where it comes from and why it matters.</span></header>` +
+    (picked ? cardFor(picked) : `<article class="sel idle"><p class="why">Nothing selected yet. Try the <b>Hazard Detection Unit</b>, the <b>FwdA</b> wire, or the <b>q</b> bus under the memory.</p></article>`) +
+    `<details${dOpen.used ? ' open' : ''} data-d="used"><summary>Working this cycle (${used.length})</summary><ul class="ml">${used.map(mini).join('')}</ul></details>` +
+    `<details${dOpen.sig ? ' open' : ''} data-d="sig"><summary>Signals carrying something (${wires.length})</summary><ul class="ml">${wires.map(w => `<li class="mc ${A.W[w.id]}" data-p="w:${w.id}"><b>${esc(w.name)}</b><span>${esc(A.V[w.id] || '')}</span></li>`).join('')}</ul></details>` +
+    `<details${dOpen.idle ? ' open' : ''} data-d="idle"><summary>Idle this cycle (${idle.length})</summary><ul class="ml">${idle.map(id => `<li class="mc" data-p="c:${id}"><b>${esc(CMAP[id].name)}</b><small>${SNAME[CMAP[id].stage]}</small></li>`).join('')}</ul></details>`;
+}
+const dOpen = {used: true, sig: false, idle: false};
+function pick(p) { picked = p; markPick(); renderSide(); $('side').scrollTop = 0; }
+/* zoom and pan */
+let zoom = null;
+function setZoom(z) {
+  const wrap = $('dpwrap'), fit = (wrap.clientWidth - 2) / VBW;
+  zoom = z === 'fit' ? null : Math.max(fit, Math.min(2.2, z));
+  const zz = zoom || fit;
+  $('dp').style.width = (VBW * zz) + 'px'; $('dp').style.height = (VBH * zz) + 'px';
+  $('zl').textContent = Math.round(zz * 100) + '%';
+}
+function zoomAt(z, cx, cy) {
+  const wrap = $('dpwrap'), old = zoom || (wrap.clientWidth - 2) / VBW;
+  const px = (wrap.scrollLeft + cx) / old, py = (wrap.scrollTop + cy) / old;
+  setZoom(z); const nz = zoom || (wrap.clientWidth - 2) / VBW;
+  wrap.scrollLeft = px * nz - cx; wrap.scrollTop = py * nz - cy;
+}
+function hookDP() {
+  const wrap = $('dpwrap'), tip = $('tip');
+  let drag = null, moved = false;
+  wrap.addEventListener('pointerdown', e => { if (e.button !== 0) return; drag = {x: e.clientX, y: e.clientY, l: wrap.scrollLeft, t: wrap.scrollTop}; moved = false; });
+  window.addEventListener('pointermove', e => {
+    if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 5) { moved = true; wrap.classList.add('grab'); } if (moved) { wrap.scrollLeft = drag.l - dx; wrap.scrollTop = drag.t - dy; } }
+  });
+  window.addEventListener('pointerup', () => { drag = null; wrap.classList.remove('grab'); });
+  wrap.addEventListener('click', e => {
+    if (moved) { moved = false; return; }
+    const g = e.target.closest('[data-k]'); if (!g) return;
+    const [t, id] = g.dataset.k.split(':'); pick({t, id});
+  });
+  wrap.addEventListener('mousemove', e => {
+    const g = e.target.closest('[data-k]');
+    document.querySelectorAll('#dp .hov').forEach(n => n.classList.remove('hov'));
+    if (!g || drag && moved) { tip.hidden = true; return; }
+    const [t, id] = g.dataset.k.split(':');
+    const el = $((t === 'c' ? 'c-' : 'w-') + id); if (el) el.classList.add('hov');
+    const A = ACT;
+    tip.innerHTML = t === 'c' ? `<b>${esc(CMAP[id].name)}</b><span>${A.C[id] ? statusName[A.C[id]] : 'idle'} · click for details</span>`
+      : `<b>${esc(WMAP[id].name)}</b><span>${esc(WMAP[id].fromL.map(n => CMAP[n].name).join(', '))} → ${esc(WMAP[id].toL.map(n => CMAP[n].name).join(', '))}</span>${A.W[id] ? `<span class="v">= ${esc(A.V[id] || '1')}</span>` : ''}`;
+    tip.hidden = false;
+    const r = tip.getBoundingClientRect();
+    tip.style.left = Math.min(e.clientX + 14, innerWidth - r.width - 8) + 'px'; tip.style.top = Math.min(e.clientY + 16, innerHeight - r.height - 8) + 'px';
+  });
+  wrap.addEventListener('mouseleave', () => { tip.hidden = true; document.querySelectorAll('#dp .hov').forEach(n => n.classList.remove('hov')); });
+  wrap.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const r = wrap.getBoundingClientRect(); zoomAt((zoom || (wrap.clientWidth - 2) / VBW) * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX - r.left, e.clientY - r.top); }, {passive: false});
+  $('zi').onclick = () => zoomAt((zoom || (wrap.clientWidth - 2) / VBW) * 1.25, wrap.clientWidth / 2, wrap.clientHeight / 2);
+  $('zo').onclick = () => zoomAt((zoom || (wrap.clientWidth - 2) / VBW) / 1.25, wrap.clientWidth / 2, wrap.clientHeight / 2);
+  $('zf').onclick = () => setZoom('fit');
+  $('side').addEventListener('click', e => {
+    const b = e.target.closest('[data-p]'); if (!b || e.target.closest('summary')) return;
+    const [t, id] = b.dataset.p.split(':'); pick({t, id});
+  });
+  $('side').addEventListener('toggle', e => { if (e.target.dataset && e.target.dataset.d) dOpen[e.target.dataset.d] = e.target.open; }, true);
+  $('side').addEventListener('mouseover', e => {
+    document.querySelectorAll('#dp .hov').forEach(n => n.classList.remove('hov'));
+    const b = e.target.closest('[data-p]'); if (!b) return; const [t, id] = b.dataset.p.split(':'); const el = $((t === 'c' ? 'c-' : 'w-') + id); if (el) el.classList.add('hov');
+  });
+  window.addEventListener('resize', () => { if (!zoom) setZoom('fit'); });
+}
+
+/* ===== page ===== */
+const MAX = 160;
+let DYN = 0, cur = S[0], code = cur.code, ints = new Set(cur.intAt), inPort = cur.inPort, states = [], res = [], k = 0, timer = null, srcMap = {};
+function run() {
+  const a = assemble(code);
+  if (a.errors.length) { $('err').textContent = a.errors.slice(0, 3).join(' · '); return false; }
+  $('err').textContent = ''; srcMap = a.src;
+  let s = initState(a.mem, a.src, inPort, DYN); states = [s]; res = [null]; let tail = 0;
+  for (let c = 1; c <= MAX; c++) {
+    const r = step(s, ints.has(c)); s = r.s; states.push(s); res.push(r);
+    if (s.halted && !s.p1 && !s.p2 && !s.p3 && !s.p4) { if (++tail > 1) break; }
+  }
+  return true;
+}
+function load(sc) {
+  cur = sc; code = sc.code; ints = new Set(sc.intAt); inPort = sc.inPort; $('inp').value = hx(inPort, 8);
+  if (sc.dyn) setDyn(1);
+  $('src').value = code; run(); k = 0; stop(); renderChips(); render();
+}
+function setDyn(v) { DYN = v ? 1 : 0; $('bd').setAttribute('aria-pressed', DYN ? 'true' : 'false'); $('bd').textContent = 'DYN_PRED = ' + (DYN ? 'true' : 'false'); }
+function renderChips() {
+  $('chips').innerHTML = S.map((s, i) => `<button data-i="${i}" aria-pressed="${s === cur}">${s.title}</button>`).join('') +
+    `<button data-i="custom" aria-pressed="${cur.key === 'custom'}">Your program</button>`;
+  $('what').innerHTML = cur.what + (ints.size ? ` <b>INTR.IN</b> is raised in cycle ${[...ints].sort((a, b) => a - b).join(', ')}.` : '');
+}
+function stageCard(name, num, reg, o) {
+  const cls = ['st']; if (o.bub) cls.push('bub'); if (o.ev) cls.push('ev'); if (o.fl) cls.push('fl'); if (o.fw) cls.push('fw');
+  return `<div class="${cls.join(' ')}" data-reg="${reg}"><h3><span>${num}</span> ${name}</h3>${o.tag ? `<span class="tag${o.fw && !o.ev ? ' b' : ''}">${o.tag}</span>` : ''}<div class="ins">${esc(o.ins)}</div><div class="det">${esc(o.det || '')}</div></div>`;
+}
+function render() {
+  const s = states[k], r = res[k];
+  $('cyc').textContent = k;
+  $('bb').disabled = k === 0; $('bs').disabled = k >= states.length - 1;
+  const kv = (l, v, i) => `<div class="kv"><small>${l}</small><b>${v}</b>${i ? `<i>${i}</i>` : ''}</div>`;
+  if (!r) {
+    $('pcrow').innerHTML = kv('PC', hx(0, 3), 'held at 0 during reset') + kv('q (memory output)', hx(s.q), 'M[0], the reset vector') + kv('Memory used by', 'vector read', 'address 0') + kv('Next', 'LoadPC', 'cycle 1: PC ← q');
+    $('pills').innerHTML = '';
+    $('stages').innerHTML = ['Fetch', 'Decode', 'Execute 1', 'Execute 2', 'Memory', 'Write-back'].map((n, i) => stageCard(n, i + 1, ['IF/ID', 'ID/EX1', 'EX1/EX2', 'EX2/MEM', 'MEM/WB', ''][i], {bub: 1, ins: '—', det: 'empty after reset'})).join('');
+    $('log').innerHTML = `<li class="int"><b>RST</b><span>RESET.IN was high: every pipeline control bit = 0 (bubbles), SP = 4095, CCR = 0, R0–R7 = 0. PC control kept VecRead high with address 0, so q now holds M[0] = ${hx(s.q)}. Press Step: in cycle 1 LoadPC copies it into PC, in cycle 2 the first instruction is fetched.</span></li>`;
+  } else {
+    const st = r.st, x = r.x;
+    $('pcrow').innerHTML = kv('PC after this edge', hx(s.PC, 3), 'the address fetched next cycle') +
+      kv('PC came from', esc(st.IF.src), x.pcSrc === 'hold' ? 'PCWrite = 0' : '') +
+      kv('Memory used by', {fetch: 'Fetch', idle: 'nobody (fetch stopped)', vec: 'Vector read', read: 'MEM stage (read)', write: 'MEM stage (write)'}[x.ramOp], 'address ' + hx(x.ramAddr, 3)) +
+      kv('q after this edge', hx(s.q), esc(s.qWhat));
+    const fwn = ['RF', 'EX1/EX2', 'EX2/MEM', 'WB'], ex = x.ex;
+    const fa = ex && !x.taken && ex.useA ? ex.sa : null, fb = ex && !x.taken && ex.useB ? ex.sb : null;
+    const pill = (t, on, fw) => `<span class="pill${fw ? ' fw' : ''}${on ? ' on' : ''}">${t}</span>`;
+    $('pills').innerHTML = pill('Stall', x.stall) + pill('Word 1 (HasImm)', x.word1) + pill('ImmWait', x.immWait0 && x.issued) + pill('Mispredict', x.taken) + pill('JumpAny', x.jumpAny) + pill('Fetch stopped', x.stopped && !x.memop && !x.vecRead) + pill('MemOp', x.memop) + pill('VecRead', x.vecRead) + pill('LoadPC', x.loadPC) +
+      pill('IR Hold', x.src === 'hold' || x.holdEn) + (DYN ? pill('PredT ' + x.predT, x.issued && x.dc.isJcc && x.predT) : '') + pill('Fwd A: ' + (fa == null ? '—' : fwn[fa]), fa > 0, 1) + pill('Fwd B: ' + (fb == null ? '—' : fwn[fb]), fb > 0, 1) +
+      pill('INTR flag ' + s.intPending, s.intPending) + pill('IntInj', x.inject) + pill('halted ' + s.halted, s.halted);
+    const cards = [], F = st.IF;
+    cards.push(stageCard('Fetch', 1, 'IF/ID',
+      F.op === 'read' || F.op === 'write' ? {ev: 1, tag: 'memory busy', ins: 'no fetch', det: 'The Memory stage owns the memory (address ' + hx(F.addr, 3) + '). PC holds; IF/ID Valid ← 0.'} :
+      F.op === 'vec' ? {ev: 1, tag: 'vector read', ins: 'M[' + F.addr + ']', det: 'The memory reads the vector. LoadPC copies it into PC next cycle.'} :
+      F.op === 'idle' ? (x.stall ? {ev: 1, tag: 'stall', ins: '(held)', det: 'Decode is stalled: PC and IF/ID hold.'} : x.inject ? {ev: 1, tag: 'interrupt', ins: 'HW-INT (injected)', det: 'No fetch this cycle, but IntInj = 1 puts the HW-INT slot into IF/ID with PC field = PC.'} : {bub: 1, ev: 1, tag: 'stopped', ins: '(no fetch)', det: 'Fetch stopped: ' + F.stopWhy + '. PC: ' + F.src + '.'}) :
+      {ev: F.wrong || F.inject, tag: F.inject ? 'interrupt' : F.wrong ? 'wrong path' : F.w2 ? 'word 2' : '', ins: F.text, det: 'Memory reads M[PC] = M[' + hx(F.addr, 3) + ']' + (F.wrong ? ', but PC is redirected, so IF/ID Valid ← 0.' : F.inject ? '; IntInj = 1 replaces it with an interrupt.' : '. PC ← ' + F.src + '.')}));
+    const D = st.ID;
+    cards.push(stageCard('Decode', 2, 'ID/EX1', D.flush ? {ev: 1, fl: 1, tag: 'flushed', ins: D.text, det: D.detail} :
+      D.kind === 'stall' ? {ev: 1, tag: 'stall', ins: D.text, det: D.detail} : D.kind === 'w1' ? {ev: 1, tag: 'word 1', ins: D.text, det: D.detail} : D.kind === 'int' ? {ev: 1, tag: 'interrupt', ins: D.text, det: D.detail} :
+      D.text === '—' ? {bub: 1, ins: 'bubble', det: D.detail} : {ev: x.jumpAny, tag: x.jumpAny ? 'jump' : D.src === 'hold' ? 'from IR Hold' : '', ins: D.text, det: D.detail}));
+    const gen = (o, n, num, reg) => !o ? stageCard(n, num, reg, {bub: 1, ins: 'bubble', det: 'nothing here this cycle'}) :
+      stageCard(n, num, reg, o.flush ? {ev: 1, fl: 1, tag: 'flushed', ins: o.text, det: o.detail} : {fw: o.fw, tag: o.fw ? 'forwarded' : '', ins: o.text, det: o.detail});
+    cards.push(gen(st.EX1, 'Execute 1', 3, 'EX1/EX2'));
+    cards.push(st.EX2 && x.taken ? stageCard('Execute 2', 4, 'EX2/MEM', {ev: 1, tag: 'mispredict', ins: st.EX2.text, det: st.EX2.detail}) : gen(st.EX2, 'Execute 2', 4, 'EX2/MEM'));
+    cards.push(st.MEM && x.memop ? stageCard('Memory', 5, 'MEM/WB', {ev: 1, tag: 'memory', ins: st.MEM.text, det: st.MEM.detail}) : gen(st.MEM, 'Memory', 5, 'MEM/WB'));
+    cards.push(st.WB && (x.retLoad || x.vecRead || x.hlt) ? stageCard('Write-back', 6, '', {ev: 1, tag: x.retLoad ? 'LoadPC' : x.vecRead ? 'VecRead' : 'halt', ins: st.WB.text, det: st.WB.detail}) : gen(st.WB, 'Write-back', 6, ''));
+    $('stages').innerHTML = cards.join('');
+    const order = {WB: 0, MEM: 1, EX2: 2, EX1: 3, ID: 4, IF: 5};
+    const L = r.log.slice().sort((a, b) => order[a.stage] - order[b.stage]);
+    $('log').innerHTML = L.length ? L.map(l => `<li class="${l.kind}"><b>${l.stage}</b><span>${esc(l.text)}</span></li>`).join('') : '<li><b>—</b><span>Every stage simply passed its instruction along.</span></li>';
+  }
+  const p = states[k - 1], ch = (a, b) => p && a !== b;
+  const rows = s.R.map((v, j) => `<tr class="${p && v !== p.R[j] ? 'ch' : ''}"><th>R${j}</th><td class="v">${hx(v, 8)}</td><td class="v">${(v | 0)}</td></tr>`).join('');
+  const fl = (n, v) => `<span class="${v ? 'on' : ''}">${n}${v}</span>`;
+  $('state').innerHTML = `<table class="regs"><tbody>${rows}
+    <tr class="${ch(s.PC, p && p.PC) ? 'ch' : ''}"><th>PC</th><td class="v">${hx(s.PC, 3)}</td><td></td></tr>
+    <tr class="${ch(s.SP, p && p.SP) ? 'ch' : ''}"><th>SP</th><td class="v">${hx(s.SP, 8)}</td><td class="v">${s.SP}</td></tr>
+    <tr class="${ch(s.OUT, p && p.OUT) ? 'ch' : ''}"><th>OUT.PORT</th><td class="v">${hx(s.OUT, 8)}</td><td></td></tr>
+    <tr><th>IN.PORT</th><td class="v">${hx(s.IN, 8)}</td><td></td></tr>
+    <tr><th>CCR</th><td colspan="2"><div class="flags">${fl('Z', s.Z)}${fl('N', s.N)}${fl('C', s.C)}</div></td></tr>
+    <tr><th>Saved CCR</th><td colspan="2"><div class="flags">${fl('Z', s.sZ)}${fl('N', s.sN)}${fl('C', s.sC)}</div></td></tr>
+    <tr><th>IR Hold</th><td class="v">${s.useHold ? hx(s.irHold, 8) : '—'}</td><td>${s.useHold ? 'UseHold = 1' : ''}</td></tr>
+    <tr><th>ImmWait</th><td class="v">${s.immWait}</td><td></td></tr>
+    ${DYN ? `<tr><th>BHT</th><td colspan="2" class="v" style="text-align:left;white-space:normal">${s.bht.map((v, i) => (i === (s.PC & 15) ? '[' + v.toString(2).padStart(2, '0') + ']' : v.toString(2).padStart(2, '0'))).join(' ')}</td></tr>` : ''}</tbody></table>`;
+  renderChart(); renderMem(); updateDP(); renderSide();
+}
+function renderChart() {
+  const rows = new Map(), cells = {};
+  for (let c = 1; c <= k; c++) {
+    res[c].rows.forEach(x => { if (!rows.has(x.id)) rows.set(x.id, x); });
+    res[c].cells.forEach(x => { (cells[x.id] ||= {})[c] = x; });
+  }
+  if (!k) { $('chart').innerHTML = '<tbody><tr><td class="lab">Press Step to start the clock.</td></tr></tbody>'; return; }
+  const from = Math.max(1, k - 39);
+  let h = '<thead><tr><th style="position:sticky;left:0;background:var(--bg);z-index:2">instruction</th>';
+  for (let c = from; c <= k; c++) h += `<th data-c="${c}" class="${c === k ? 'now' : ''}">${c}</th>`;
+  h += '</tr></thead><tbody>';
+  for (const [id, row] of rows) {
+    const cs = cells[id] || {};
+    if (!Object.keys(cs).some(c => +c >= from)) continue;
+    h += `<tr><td class="lab${row.sub ? ' sub' : ''}${row.wrong ? ' wp' : ''}">${esc(row.label)}${row.wrong ? ' (wrong path)' : ''}</td>`;
+    for (let c = from; c <= k; c++) {
+      const x = cs[c]; const t = !x ? '' : x.mark === 'stall' ? x.stage + '·' : x.mark === 'flush' ? x.stage + '×' : x.mark === 'inj' ? 'F↺' : x.mark === 'w1' ? 'D1' : x.stage;
+      h += `<td class="${c === k ? 'now ' : ''}${x ? (x.mark ? 'c-' + x.mark : 'c-' + x.stage) : ''}">${t}</td>`;
+    }
+    h += '</tr>';
+  }
+  $('chart').innerHTML = h + '</tbody>';
+}
+function renderMem() {
+  const s = states[k], r = res[k], x = r && r.x;
+  const fa = x && x.ramOp === 'fetch' ? x.ramAddr : -1, ma = x && x.memop ? x.memAddr : -1, va = x && x.vecRead ? x.vecAddr : (!r ? 0 : -1);
+  const addrs = new Set(Object.keys(srcMap).map(Number).filter(a => a > 3));
+  if (ma >= 0 && ma < 4090) addrs.add(ma);
+  for (let c = 1; c <= k; c++) if (res[c].x.memop && res[c].x.memAddr < 4090) addrs.add(res[c].x.memAddr);
+  const rw = x && x.memWrite ? 'write' : 'read';
+  const line = a => {
+    const t = srcMap[a] || '', cls = a === ma ? 'mo' : a === fa ? 'f' : '';
+    const mk = (a === fa ? '<span class="mk">fetch</span>' : '') + (a === ma ? '<span class="mk a">' + rw + '</span>' : '');
+    return `<tr class="${cls}"><td class="a">${hx(a, 3)}</td><td class="w">${hx(s.mem[a], 8)}</td><td class="s">${esc(t)}${mk}</td></tr>`;
+  };
+  $('mem').innerHTML = [...addrs].sort((a, b) => a - b).map(line).join('');
+  const vec = ['reset vector', 'hardware interrupt handler', 'INT 0 handler', 'INT 1 handler'];
+  let h = [0, 1, 2, 3].map(a => `<tr class="${a === ma || a === va ? 'mo' : ''}"><td class="a">M[${a}]</td><td class="w">${hx(s.mem[a], 8)}</td><td class="s">${vec[a]}${a === va ? '<span class="mk a">vector read</span>' : ''}</td></tr>`).join('');
+  for (let a = 4095; a >= 4090; a--) h += `<tr class="${a === ma ? 'mo' : ''}"><td class="a">M[${a}]</td><td class="w">${hx(s.mem[a], 8)}</td><td class="s">${(s.SP & 0xFFF) === a ? '<span class="mk">SP points here</span>' : ''}${a === ma ? '<span class="mk a">' + (rw === 'write' ? 'push' : 'pop') + '</span>' : ''}</td></tr>`;
+  $('stack').innerHTML = h;
+}
+function go(n) { k = Math.max(0, Math.min(states.length - 1, n)); render(); }
+function stop() { clearInterval(timer); timer = null; $('bp').textContent = 'Play'; $('bp').setAttribute('aria-pressed', 'false'); }
+$('b0').onclick = () => { stop(); go(0); };
+$('bb').onclick = () => { stop(); go(k - 1); };
+$('bs').onclick = () => { stop(); go(k + 1); };
+$('bp').onclick = () => {
+  if (timer) return stop();
+  if (k >= states.length - 1) go(0);
+  $('bp').textContent = 'Pause'; $('bp').setAttribute('aria-pressed', 'true');
+  timer = setInterval(() => { if (k >= states.length - 1) stop(); else go(k + 1); }, +$('spd').value);
+};
+$('spd').onchange = () => { if (timer) { stop(); $('bp').click(); } };
+$('bi').onclick = () => { stop(); ints.add(k + 1); run(); renderChips(); go(k + 1); };
+$('bd').onclick = () => { stop(); setDyn(!DYN); const kk = k; run(); go(Math.min(kk, states.length - 1)); };
+$('inp').onchange = () => { const v = parseInt($('inp').value, 16); if (!isNaN(v)) { inPort = v >>> 0; const kk = k; run(); go(kk); } };
+$('chips').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.i === 'custom') { $('ed').open = true; $('src').focus(); return; }
+  load(S[+b.dataset.i]);
+};
+$('chart').onclick = e => { const th = e.target.closest('th[data-c]'); if (th) { stop(); go(+th.dataset.c); } };
+$('ld').onclick = () => {
+  const prev = code; code = $('src').value;
+  if (!run()) { code = prev; run(); return; }
+  cur = {key: 'custom', title: 'Your program', what: 'Your own program. Use Raise INTR.IN to interrupt it at any cycle.', code, intAt: [...ints], inPort};
+  k = 0; stop(); renderChips(); render();
+};
+document.addEventListener('keydown', e => {
+  if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (e.key === 'ArrowRight') { stop(); go(k + 1); } else if (e.key === 'ArrowLeft') { stop(); go(k - 1); } else if (e.key === 'Home') { stop(); go(0); }
+  else if (e.key === 'Escape' && picked) { pick(null); }
+});
+$('tg').onclick = () => { const w = document.querySelector('.dpgrid').classList.toggle('wide'); $('tg').textContent = w ? 'Show guide' : 'Hide guide'; $('tg').setAttribute('aria-pressed', w); if (!zoom) setZoom('fit'); };
+buildDP(); hookDP(); setZoom(Math.max(0.62, ($('dpwrap').clientWidth - 2) / VBW));
+load(S[0]);
+}
+</script>
+</body></html>

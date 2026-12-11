@@ -1,0 +1,9 @@
+# GitHub asks these people to review PRs that touch their files.
+rtl/memory/        @Moaz-Amr-Mohammed
+rtl/fetch/         @Moaz-Amr-Mohammed
+rtl/decode/        @mostafaelshazly1
+rtl/execute/       @EngYoussifAhmedFouad
+rtl/mem_wb/        @mahmoudaboelelaa9-lab
+rtl/top/           @mahmoudaboelelaa9-lab
+rtl/pkg/           @Moaz-Amr-Mohammed @mostafaelshazly1 @EngYoussifAhmedFouad @mahmoudaboelelaa9-lab
+assembler/         @mahmoudaboelelaa9-lab
