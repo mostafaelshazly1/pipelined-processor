@@ -1,11 +1,11 @@
 -------------------------------------------------------------------------------
 -- File        : mem_wb_reg.vhd
 -- Owner       : Mahmoud Aboelelaa (D) - MEM/WB, integration & tools (docs/TEAM.md)
--- Status      : SKELETON - write the architecture
+-- Status      : DONE
 -- Description : MEM/WB register: 41 bits. Load data is NOT stored here (it is on q in WB).
 --               wb_ctrl 4 · mtor 1 (from EX2/MEM.mem_read) · result 32 · rdst 3 · int_idx 1.
--- TODO        :
---   * Plain register; reset clears ONLY wb_ctrl and mtor (do NOT reset result/rdst/int_idx).
+--               Synchronous reset clears ONLY wb_ctrl and mtor; result/rdst/int_idx are
+--               un-reset for Cyclone V ALM FF packing.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -30,8 +30,35 @@ entity mem_wb_reg is
 end entity mem_wb_reg;
 
 architecture rtl of mem_wb_reg is
+  signal wb_ctrl_r : wb_ctrl_t;
+  signal mtor_r    : std_logic;
+  signal result_r  : word_t;
+  signal rdst_r    : reg_t;
+  signal int_idx_r : std_logic;
 begin
 
-  -- TODO: implement (see the TODO list at the top of this file).
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        wb_ctrl_r <= WB_NOP;
+        mtor_r    <= '0';
+      else
+        wb_ctrl_r <= wb_ctrl_in;
+        mtor_r    <= mtor_in;
+      end if;
+
+      -- Data/index FFs omit reset and clock-enable so Cyclone V packs them cleanly into ALMs.
+      result_r  <= result_in;
+      rdst_r    <= rdst_in;
+      int_idx_r <= int_idx_in;
+    end if;
+  end process;
+
+  wb_ctrl <= wb_ctrl_r;
+  mtor    <= mtor_r;
+  result  <= result_r;
+  rdst    <= rdst_r;
+  int_idx <= int_idx_r;
 
 end architecture rtl;
