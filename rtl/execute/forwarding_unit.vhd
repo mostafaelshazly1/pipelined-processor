@@ -1,14 +1,13 @@
 -------------------------------------------------------------------------------
 -- File        : forwarding_unit.vhd
 -- Owner       : Youssif Ahmed (C) - Execute 1 & 2 (docs/TEAM.md)
--- Status      : SKELETON - write the architecture
+-- Status      : DONE
 -- Description : Forwarding unit: picks the newest value for operands A and B.
---               SwapB = 1 skips EX1/EX2. AluSrc = 1 suppresses fwd_b (Data2 holds Imm).
--- TODO        :
---   * Priority: EX1/EX2 > EX2/MEM > MEM/WB > register file (newest wins).
---   * Do NOT exclude R0: R0..R7 are all writable general-purpose registers.
---   * When swap_b = 1, never pick FWD_EXEX (it holds SWAP-A, the NEW value).
---   * When alu_src = 1, force fwd_b <= FWD_RF (ID/EX1.Data2 holds the 32-bit Imm from Decode).
+--               Priority: EX1/EX2 > EX2/MEM > MEM/WB > register file.
+--               A stage is used only if its reg_write = '1' and its Rdst matches.
+--               R0 is a normal writable register (not excluded).
+--               SwapB = 1 skips EX1/EX2 (it holds SWAP-A, the NEW value; SWAP-B needs the old one).
+--               AluSrc = 1 forces fwd_b = FWD_RF (ID/EX1.Data2 holds the 32-bit Imm from Decode).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -33,8 +32,20 @@ entity forwarding_unit is
 end entity forwarding_unit;
 
 architecture rtl of forwarding_unit is
+  signal exex_ok : std_logic;   -- EX1/EX2 may be forwarded from (writes a register, not SWAP-B)
 begin
 
-  -- TODO: implement (see the TODO list at the top of this file).
+  exex_ok <= exex_reg_write and not swap_b;
+
+  fwd_a <= FWD_EXEX  when exex_ok = '1'         and exex_rdst  = rs1 else
+           FWD_EXMEM when exmem_reg_write = '1' and exmem_rdst = rs1 else
+           FWD_WB    when memwb_reg_write = '1' and memwb_rdst = rs1 else
+           FWD_RF;
+
+  fwd_b <= FWD_RF    when alu_src = '1'                                else
+           FWD_EXEX  when exex_ok = '1'         and exex_rdst  = rs2 else
+           FWD_EXMEM when exmem_reg_write = '1' and exmem_rdst = rs2 else
+           FWD_WB    when memwb_reg_write = '1' and memwb_rdst = rs2 else
+           FWD_RF;
 
 end architecture rtl;
