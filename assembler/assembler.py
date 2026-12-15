@@ -3,7 +3,7 @@
 Assembler for the CMPS 301 pipelined processor (Team 12).
 
 Owner  : Mahmoud Aboelelaa (D, docs/TEAM.md)
-Status : SKELETON - the tables are filled in from docs/ISA.md, the functions are TODO.
+Status : DONE
 
 Usage
     python assembler/assembler.py programs/basic.asm
@@ -89,40 +89,173 @@ class AsmError(Exception):
 
 def encode_word1(opcode, rdst=0, rs1=0, rs2=0):
     """[31:27] opcode | [26:24] Rdst | [23:21] Rs1 | [20:18] Rs2 | [17:0] 0"""
-    # TODO
-    raise NotImplementedError
+    return (
+        ((opcode & 0x1F) << 27)
+        | ((rdst & 0x7) << 24)
+        | ((rs1 & 0x7) << 21)
+        | ((rs2 & 0x7) << 18)
+    )
 
 
 def parse_number(token, labels):
     """Decimal, -decimal, 0x hex, or a label name (case-insensitive)."""
-    # TODO
-    raise NotImplementedError
+    t = str(token).strip()
+    if re.fullmatch(r'-?0[xX][0-9a-fA-F]+', t):
+        return int(t, 16)
+    if re.fullmatch(r'-?\d+', t):
+        return int(t, 10)
+    key = t.lower()
+    if key in labels:
+        return labels[key]
+    raise AsmError(f'unknown value "{t}"')
 
 
 def parse_register(token):
     """'R0'..'R7' -> 0..7, else AsmError."""
-    # TODO
-    raise NotImplementedError
+    t = str(token).strip()
+    m = re.fullmatch(r'[rR]([0-7])', t)
+    if not m:
+        raise AsmError(f'expected a register (R0..R7), got "{t}"')
+    return int(m.group(1))
 
 
 def extend16(value, kind):
     """Check the 16-bit range and extend to 32 bits ('sext' or 'zext').
     'target' must be 0..4095, 'index' must be 0 or 1."""
-    # TODO
-    raise NotImplementedError
+    if kind == 'sext':
+        if value < -32768 or value > 65535:
+            raise AsmError(f'{value} does not fit in 16 bits')
+        v16 = value & 0xFFFF
+        return (v16 | 0xFFFF0000) if (v16 & 0x8000) else v16
+    if kind == 'zext':
+        if value < 0 or value > 65535:
+            raise AsmError(f'{value} is not a 16-bit unsigned value')
+        return value & 0xFFFF
+    if kind == 'target':
+        if value < 0 or value >= MEM_SIZE:
+            raise AsmError(f'target {value} is outside 0..{MEM_SIZE - 1}')
+        return value
+    if kind == 'index':
+        if value not in (0, 1):
+            raise AsmError(f'INT index must be 0 or 1, got {value}')
+        return value
+    raise AsmError(f'unknown immediate kind "{kind}"')
 
 
 def first_pass(lines):
     """Return (labels, items): label -> address, and the list of (address, line_no, text) to encode.
     Handles comments, labels, .org, and counts 2 words for instructions with FORMATS[...]['imm']."""
-    # TODO
-    raise NotImplementedError
+    labels = {}
+    items = []
+    pc = 0
+    for line_no, raw in enumerate(lines, start=1):
+        line = re.sub(r'(;|//|#).*$', '', raw).strip()
+        if not line:
+            continue
+        while True:
+            m_lbl = re.match(r'^([A-Za-z_]\w*)\s*:\s*', line)
+            if not m_lbl:
+                break
+            labels[m_lbl.group(1).lower()] = pc
+            line = line[m_lbl.end():]
+        if not line:
+            continue
+        m_org = re.match(r'^\.org\s+(.+)$', line, re.IGNORECASE)
+        if m_org:
+            arg = m_org.group(1).strip()
+            addr = None
+            if re.fullmatch(r'0[xX][0-9a-fA-F]+', arg):
+                addr = int(arg, 16)
+            elif re.fullmatch(r'\d+', arg):
+                addr = int(arg, 10)
+            if addr is not None and 0 <= addr < MEM_SIZE:
+                pc = addr
+                continue
+            items.append((pc, line_no, line))
+            continue
+        m_op = re.match(r'^(\.?\w+)', line)
+        op = m_op.group(1).upper() if m_op else ''
+        items.append((pc, line_no, line))
+        if op in FORMATS and FORMATS[op]['imm'] is not None:
+            pc += 2
+        else:
+            pc += 1
+    return labels, items
 
 
 def second_pass(items, labels):
     """Return (mem, errors): mem is a list of MEM_SIZE ints."""
-    # TODO
-    raise NotImplementedError
+    mem = [0] * MEM_SIZE
+    errors = []
+    for addr, line_no, text in items:
+        try:
+            m = re.match(r'^(\.?\w+)(?:\s+(.*))?$', text)
+            if not m:
+                raise AsmError(f'syntax error "{text}"')
+            op = m.group(1).upper()
+            rest = (m.group(2) or '').strip()
+            operands = [s.strip() for s in rest.split(',')] if rest else []
+            if any(o == '' for o in operands):
+                raise AsmError('empty operand')
+
+            if op == '.ORG':
+                raise AsmError(f'invalid .org directive "{text}"')
+
+            if op == '.WORD':
+                if len(operands) != 1:
+                    raise AsmError(f'.word takes 1 operand, got {len(operands)}')
+                if not (0 <= addr < MEM_SIZE):
+                    raise AsmError(f'address {addr} is outside 0..{MEM_SIZE - 1}')
+                val = parse_number(operands[0], labels)
+                if val < -(1 << 31) or val > 0xFFFFFFFF:
+                    raise AsmError(f'{val} does not fit in 32 bits')
+                mem[addr] = val & 0xFFFFFFFF
+                continue
+
+            if op not in FORMATS:
+                raise AsmError(f'unknown instruction "{op}"')
+
+            fmt = FORMATS[op]
+            expected_ops = fmt['ops']
+            if len(operands) != len(expected_ops):
+                raise AsmError(
+                    f'{op} takes {len(expected_ops)} operand(s), got {len(operands)}'
+                )
+
+            regs = {}
+            imm_val = None
+            for spec, tok in zip(expected_ops, operands):
+                if spec == 'Imm':
+                    imm_val = parse_number(tok, labels)
+                elif spec == 'Off(Rb)':
+                    m_mem = re.fullmatch(r'(.+?)\s*\(\s*([^)]+?)\s*\)', tok)
+                    if not m_mem:
+                        raise AsmError(f'expected offset(Rn), got "{tok}"')
+                    imm_val = parse_number(m_mem.group(1), labels)
+                    regs['Rb'] = parse_register(m_mem.group(2))
+                else:
+                    regs[spec] = parse_register(tok)
+
+            rdst = regs[fmt['rdst']] if fmt['rdst'] is not None else 0
+            rs1 = regs[fmt['rs1']] if fmt['rs1'] is not None else 0
+            rs2 = regs[fmt['rs2']] if fmt['rs2'] is not None else 0
+            word1 = encode_word1(OPCODES[op], rdst, rs1, rs2)
+
+            if fmt['imm'] is not None:
+                word2 = extend16(imm_val, fmt['imm'])
+                if addr < 0 or addr + 1 >= MEM_SIZE:
+                    raise AsmError(
+                        f'2-word instruction at address {addr} exceeds 0..{MEM_SIZE - 1}'
+                    )
+                mem[addr] = word1
+                mem[addr + 1] = word2
+            else:
+                if not (0 <= addr < MEM_SIZE):
+                    raise AsmError(f'address {addr} is outside 0..{MEM_SIZE - 1}')
+                mem[addr] = word1
+        except AsmError as exc:
+            errors.append(f'line {line_no}: {exc}')
+    return mem, errors
 
 
 def assemble(text):
@@ -133,14 +266,32 @@ def assemble(text):
 
 def write_mem(mem, path):
     """ModelSim 'mem load -format hex': one 8-digit hex word per line, address 0 first."""
-    # TODO
-    raise NotImplementedError
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        for word in mem:
+            f.write(f'{word & 0xFFFFFFFF:08X}\n')
 
 
 def write_mif(mem, path):
     """Quartus MIF: WIDTH=32; DEPTH=4096; ADDRESS_RADIX=HEX; DATA_RADIX=HEX; CONTENT BEGIN ... END;"""
-    # TODO
-    raise NotImplementedError
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write('WIDTH=32;\n')
+        f.write(f'DEPTH={len(mem)};\n\n')
+        f.write('ADDRESS_RADIX=HEX;\n')
+        f.write('DATA_RADIX=HEX;\n\n')
+        f.write('CONTENT BEGIN\n')
+        i = 0
+        n = len(mem)
+        while i < n:
+            val = mem[i] & 0xFFFFFFFF
+            j = i + 1
+            while j < n and (mem[j] & 0xFFFFFFFF) == val:
+                j += 1
+            if j - 1 == i:
+                f.write(f'  {i:03X} : {val:08X};\n')
+            else:
+                f.write(f'  [{i:03X}..{j - 1:03X}] : {val:08X};\n')
+            i = j
+        f.write('END;\n')
 
 
 def main():
