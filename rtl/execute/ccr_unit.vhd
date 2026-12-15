@@ -1,18 +1,20 @@
 -------------------------------------------------------------------------------
 -- File        : ccr_unit.vhd
 -- Owner       : Youssif Ahmed (C) - Execute 1 & 2 (docs/TEAM.md)
--- Status      : SKELETON - write the architecture
+-- Status      : DONE
 -- Description : CCR update + CCR register + Saved CCR. Flags are written at the end of EX1.
--- TODO        :
---   * Keep the register signal named "ccr_r" (wave.do).
---   * flag_op decoding:
---       FLAGOP_NONE -> keep Z, N, C
---       FLAGOP_ZN   -> update Z, N from alu_flags; KEEP previous C (TA rule for NOT/AND/SHR)
---       FLAGOP_ZNC  -> update Z, N, C from alu_flags
---       FLAGOP_SETC -> set C <= '1'; keep Z, N
---   * save_ccr is wired from EX1/EX2.wb_ctrl.is_int_vec (no separate save_ccr control bit).
---   * Write order inside one cycle: restore, then EX1 flags (unless flush = '1'), then clr_flag.
---   * Think: a younger instruction in EX1 and ClrFlag in EX2 in the same cycle (with DYN_PRED). Document what wins.
+--               flag_op: NONE keeps Z,N,C | ZN updates Z,N and keeps C (NOT, AND, SHR) |
+--                        ZNC updates Z,N,C | SETC sets C and keeps Z,N.
+--               save_ccr (INT, HW-INT in EX2) copies the CCR into Saved CCR;
+--               restore_ccr (RTI in EX2) copies it back.
+--               Write order inside one cycle (later steps override earlier ones):
+--                 1. restore  2. EX1 flag write (skipped when flush = '1')  3. clr_flag.
+--               So if an EX1 write and clr_flag hit the same flag in the same cycle,
+--               clr_flag wins. This cannot happen in the pipeline: a taken Jcc that was
+--               predicted not taken flushes the EX1 instruction (flush = mispredict), and
+--               behind a correctly predicted taken Jcc (DYN_PRED) EX1 holds a bubble
+--               (the 1-cycle jump penalty). Restore and an EX1 write cannot overlap
+--               either, because RTI stops fetch.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -34,10 +36,59 @@ entity ccr_unit is
 end entity ccr_unit;
 
 architecture rtl of ccr_unit is
-  signal ccr_r   : flags_t;   -- name used by wave.do: keep it
-  signal saved_r : flags_t;
+  signal ccr_r    : flags_t;   -- name used by wave.do: keep it
+  signal saved_r  : flags_t;
+  signal ccr_next : flags_t;
 begin
 
-  -- TODO: implement (see the TODO list at the top of this file).
+  -- Next CCR value. Starts from the current value, so every path has a default (no latch).
+  next_proc : process (ccr_r, saved_r, flag_op, alu_flags, flush, clr_flag, restore_ccr)
+    variable n : flags_t;
+  begin
+    n := ccr_r;
+
+    if restore_ccr = '1' then
+      n := saved_r;
+    end if;
+
+    if flush = '0' then
+      case flag_op is
+        when FLAGOP_ZN =>
+          n(FLAG_Z) := alu_flags(FLAG_Z);
+          n(FLAG_N) := alu_flags(FLAG_N);   -- C keeps its previous value
+        when FLAGOP_ZNC =>
+          n := alu_flags;
+        when FLAGOP_SETC =>
+          n(FLAG_C) := '1';
+        when others =>
+          null;                              -- FLAGOP_NONE: no write
+      end case;
+    end if;
+
+    for i in flags_t'range loop
+      if clr_flag(i) = '1' then
+        n(i) := '0';
+      end if;
+    end loop;
+
+    ccr_next <= n;
+  end process next_proc;
+
+  reg_proc : process (clk)
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        ccr_r   <= (others => '0');
+        saved_r <= (others => '0');
+      else
+        ccr_r <= ccr_next;
+        if save_ccr = '1' then
+          saved_r <= ccr_r;   -- flags before this cycle's EX1 write
+        end if;
+      end if;
+    end if;
+  end process reg_proc;
+
+  ccr <= ccr_r;
 
 end architecture rtl;
