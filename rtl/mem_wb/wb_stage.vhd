@@ -1,13 +1,10 @@
 -------------------------------------------------------------------------------
 -- File        : wb_stage.vhd
 -- Owner       : Mahmoud Aboelelaa (D) - MEM/WB, integration & tools (docs/TEAM.md)
--- Status      : SKELETON - write the architecture
+-- Status      : DONE
 -- Description : WB stage: MtoR mux (Result or memory q), register write, OUT.PORT register, LoadPC / VecRead requests.
--- TODO        :
---   * wb_data <= q when mtor = '1' else result.
---   * reg_write <= wb_ctrl.reg_write; wr_addr <= rdst.
---   * is_ret_load <= wb_ctrl.is_ret_load; is_int_vec <= wb_ctrl.is_int_vec; int_idx <= int_idx_in.
---   * OUT.PORT is a register written when wb_ctrl.out_en = 1. Synchronous reset to 0.
+--               OUT.PORT updates from result on rising_edge(clk) when wb_ctrl.out_en = 1,
+--               with synchronous active-high reset to 0.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -35,8 +32,31 @@ entity wb_stage is
 end entity wb_stage;
 
 architecture rtl of wb_stage is
+  signal out_port_r : word_t;
 begin
 
-  -- TODO: implement (see the TODO list at the top of this file).
+  -- MtoR mux: load data (q) when mtor = '1', else computed result.
+  wb_data <= q when mtor = '1' else result;
+
+  -- Pass-through register write, RET/RTI LoadPC, and INT/HW-INT vector signals.
+  reg_write   <= wb_ctrl.reg_write;
+  wr_addr     <= rdst;
+  is_ret_load <= wb_ctrl.is_ret_load;
+  is_int_vec  <= wb_ctrl.is_int_vec;
+  int_idx     <= int_idx_in;
+
+  -- OUT.PORT register: synchronous reset to 0, loads result only on OUT (out_en = '1').
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        out_port_r <= (others => '0');
+      elsif wb_ctrl.out_en = '1' then
+        out_port_r <= result;
+      end if;
+    end if;
+  end process;
+
+  out_port <= out_port_r;
 
 end architecture rtl;
