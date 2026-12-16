@@ -1,13 +1,9 @@
 -------------------------------------------------------------------------------
 -- File        : register_file.vhd
 -- Owner       : Mostafa Elshazly (B) - Decode (docs/TEAM.md)
--- Status      : SKELETON - write the architecture
--- Description : Register file R0-R7: 2 read ports, ONE write port. A write in WB is seen by a read in the same cycle.
--- TODO        :
---   * Keep the array signal named "regs" (wave.do shows /processor_tb/dut/u_regfile/regs).
---   * Write on rising_edge(clk). Read combinationally.
---   * "Write first half, read second half": add a bypass (if we and wr_addr = rs then data = wr_data). Do NOT use the falling edge.
---   * Reset clears R0..R7 to 0.
+-- Status      : DONE
+-- Description : Register file R0-R7 (all writable): 2 combinational read ports with write-through bypass,
+--               ONE synchronous write port on rising_edge(clk), synchronous active-high reset.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -32,6 +28,23 @@ architecture rtl of register_file is
   signal regs : regs_t;   -- name used by wave.do: keep it
 begin
 
-  -- TODO: implement (see the TODO list at the top of this file).
+  -- Synchronous write on rising edge; synchronous reset clears R0..R7
+  write_proc : process (clk)
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        regs <= (others => (others => '0'));
+      elsif we = '1' then
+        regs(to_integer(unsigned(wr_addr))) <= wr_data;
+      end if;
+    end if;
+  end process write_proc;
+
+  -- Combinational reads with same-cycle WB write-through bypass
+  data1 <= wr_data when (we = '1' and wr_addr = rs1) else
+           regs(to_integer(unsigned(rs1)));
+
+  data2 <= wr_data when (we = '1' and wr_addr = rs2) else
+           regs(to_integer(unsigned(rs2)));
 
 end architecture rtl;
