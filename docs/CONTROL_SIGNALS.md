@@ -39,7 +39,7 @@ Down the pipeline: ID/EX1 has 20, EX1/EX2 has 12, EX2/MEM has 6, MEM/WB has 5 (`
 | `has_imm` | 2-word instruction |
 | `jump_id` | JMP/CALL jump in Decode |
 | `is_jcc` | JZ/JN/JC (for JumpAny with DYN_PRED) |
-| `stop_fetch` | RET, RTI, INT, HW-INT |
+| `stop_fetch` | HLT, RET, RTI, INT, HW-INT |
 | `uses_rs1` | OUT, NOT, INC, MOV, SWAP, ADD, SUB, AND, CMP, IADD, SHL, SHR, LDD, STD |
 | `uses_rs2` | PUSH, SWAP, ADD, SUB, AND, CMP, STD |
 | `is_hlt` | HLT: sets the Halt flip-flop |
@@ -52,7 +52,7 @@ Anything not listed is 0 (`alu_op` defaults to `ALU_PASSA`, `flag_op` to `FLAGOP
 | Instr | Signals |
 |---|---|
 | NOP | all 0 |
-| HLT | `is_hlt` (Decode only; the control word stays all zero) |
+| HLT | `is_hlt`, `stop_fetch` (Decode only; the control word stays all zero; `stop_fetch` prevents fetching the next instruction on HLT's Decode cycle before the Halt FF latches) |
 | SETC | `flag_op`=SETC |
 | OUT | alu Pass-A, `out_en`, `uses_rs1` |
 | IN | alu IN.PORT (`ALU_INPORT`), `reg_write` |
