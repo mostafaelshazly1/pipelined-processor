@@ -1,13 +1,9 @@
 -------------------------------------------------------------------------------
 -- File        : instr_sel.vhd
 -- Owner       : Mostafa Elshazly (B) - Decode (docs/TEAM.md)
--- Status      : SKELETON - write the architecture
+-- Status      : DONE
 -- Description : 14-bit IR Hold register + InstrSel mux: what Decode works on (q[31:18], NOP, HW-INT, IR Hold).
--- TODO        :
---   * IR Hold is a 14-bit register (instr_hdr_t, bits 31 downto 18) written only when hold_en = 1.
---   * Do NOT reset IR Hold (only UseHold/Valid FFs need reset) so Cyclone V packs FFs cleanly.
---   * NOP_HDR and HWINT_HDR come from cpu_pkg.
---   * Word 2 (immediate/offset/target) bypasses instr_sel and is read directly from memory q[31:0].
+--               IR Hold is un-reset for Cyclone V ALM FF packing; word 2 bypasses instr_sel via q[31:0].
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -25,8 +21,24 @@ entity instr_sel is
 end entity instr_sel;
 
 architecture rtl of instr_sel is
+  signal ir_hold_r : instr_hdr_t;
 begin
 
-  -- TODO: implement (see the TODO list at the top of this file).
+  -- Un-reset 14-bit IR Hold register (only UseHold/Valid FFs need reset)
+  ir_hold_proc : process (clk)
+  begin
+    if rising_edge(clk) then
+      if hold_en = '1' then
+        ir_hold_r <= q_hdr;
+      end if;
+    end if;
+  end process ir_hold_proc;
+
+  with isel select
+    instr_hdr <= q_hdr     when ISEL_Q,
+                 NOP_HDR   when ISEL_NOP,
+                 HWINT_HDR when ISEL_HWINT,
+                 ir_hold_r when ISEL_HOLD,
+                 NOP_HDR   when others;
 
 end architecture rtl;
