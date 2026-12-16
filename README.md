@@ -90,12 +90,12 @@ Update this table in the same PR that finishes a unit. Mark ✅ when the RTL is 
 | control_unit, register_file | B | ✅ | ✅ |
 | hazard_unit, instr_sel | B | ✅ | ✅ |
 | id_ex1_reg | B | ✅ | ✅ |
-| alu, forwarding_unit, ccr_unit | C | ⬜ | ⬜ |
-| branch_unit, sp_unit, addr_calc | C | ⬜ | ⬜ |
-| ex1_ex2_reg, ex2_mem_reg | C | ⬜ | ⬜ |
-| mem_stage, wb_stage, mem_wb_reg | D | ⬜ | ⬜ |
+| alu, forwarding_unit, ccr_unit | C | ✅ | ✅ |
+| branch_unit, sp_unit, addr_calc | C | ✅ | ✅ |
+| ex1_ex2_reg, ex2_mem_reg | C | ✅ | ✅ |
+| mem_stage, wb_stage, mem_wb_reg | D | ✅ | ✅ |
 | processor (top) | D + all | ⬜ | ⬜ |
-| assembler | D | ⬜ | ⬜ |
+| assembler | D | ✅ | ✅ |
 
 ## Team
 
