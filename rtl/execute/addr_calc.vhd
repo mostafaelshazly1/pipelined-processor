@@ -1,14 +1,14 @@
 -------------------------------------------------------------------------------
 -- File        : addr_calc.vhd
 -- Owner       : Youssif Ahmed (C) - Execute 1 & 2 (docs/TEAM.md)
--- Status      : SKELETON - write the architecture
--- Description : EX2 memory address: Rs + Offset adder (12-bit) and 3-to-1 mux controlled directly by sp_op.
--- TODO        :
---   * 12-bit add (base + offset), wraps at 4096.
---   * Mux selected by sp_op (replaces separate addr_src signal):
---       SPOP_KEEP -> base + offset (LDD, STD)
---       SPOP_DEC  -> sp            (PUSH, CALL, INT, HW-INT)
---       SPOP_INC  -> sp_next       (POP, RET, RTI: sp_next = sp + 1)
+-- Status      : DONE
+-- Description : EX2 memory address: Rs + Offset adder (12-bit, wraps at 4096) and a 3-to-1 mux
+--               controlled directly by sp_op:
+--                 SPOP_KEEP -> base + offset (LDD, STD)
+--                 SPOP_DEC  -> sp            (PUSH, CALL, INT, HW-INT)
+--                 SPOP_INC  -> sp_next       (POP, RET, RTI: sp_next = sp + 1)
+--               The offset is the low 12 bits of the sign-extended word 2, so a negative
+--               offset works through the wrap-around.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -27,8 +27,13 @@ entity addr_calc is
 end entity addr_calc;
 
 architecture rtl of addr_calc is
+  signal sum : addr_t;
 begin
 
-  -- TODO: implement (see the TODO list at the top of this file).
+  sum <= std_logic_vector(unsigned(base) + unsigned(offset));
+
+  mem_addr <= sp      when sp_op = SPOP_DEC else
+              sp_next when sp_op = SPOP_INC else
+              sum;
 
 end architecture rtl;
