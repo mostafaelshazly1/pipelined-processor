@@ -30,7 +30,7 @@ Short version: **one entity per file, a testbench for every entity, no latches, 
 - ❌ `falling_edge`, gated clocks, or a second clock
 - ❌ `wait`, `after`, `report`, file I/O in RTL (they are for testbenches only)
 - ❌ Variables used as registers across clock cycles
-- ❌ Changing `cpu_pkg.vhd` without the whole team approving the PR
+- ❌ Changing `cpu_pkg.vhd` without telling the team
 - ❌ Asynchronous memory reads or resetting the memory array (it stops M10K inference)
 - ❌ Any IP core or generated module: we write everything ourselves
 
@@ -72,7 +72,7 @@ end process;
 
 ## 5. Git workflow
 
-1. **Never commit to `main` directly.** `main` is protected and must always compile.
+1. **Work on a branch, not on `main`.** `main` must always compile.
 2. Take an issue from the board and assign yourself.
 3. Create a branch from the latest `main`:
    ```bash
@@ -88,7 +88,7 @@ end process;
    ```
    Types: `feat`, `fix`, `test`, `docs`, `refactor`, `build`.
 5. Push and open a **Pull Request** into `main`. Fill in the template and link the issue (`Closes #12`).
-6. **One teammate reviews** (the owner of the unit you connect to, if any). Fix the comments, then **Squash and merge**.
+6. No approval is needed: when it is ready, **Squash and merge** it yourself. Want a second pair of eyes? Ask a teammate to look first.
 7. Delete the branch after merging.
 
 **Never commit:** `work/`, `transcript`, `*.wlf`, `db/`, `incremental_db/`, `output_files/`, `programs/build/`. The `.gitignore` handles these. Do not use `git add -f`.
@@ -100,7 +100,7 @@ end process;
 - [ ] The unit compiles in Quartus with **no inferred latches** (check the warnings)
 - [ ] Header Status set to `DONE`, TODO list cleared
 - [ ] `README.md` unit status table updated
-- [ ] PR reviewed and merged
+- [ ] PR merged
 
 ## 7. When the design changes
 

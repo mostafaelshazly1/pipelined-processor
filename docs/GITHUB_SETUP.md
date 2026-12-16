@@ -26,12 +26,11 @@ Settings → **Collaborators** → **Add people** → add the three teammates (r
 ```bash
 git clone https://github.com/<you>/pipelined-processor.git
 ```
-The usernames are already in `docs/TEAM.md` and `.github/CODEOWNERS`.
+The usernames are already in `docs/TEAM.md`.
 
 ## 4. Protect `main`
 
 Settings → **Branches** → **Add branch ruleset** (or "Add rule"), target `main`:
-- ✅ Require a pull request before merging, with **1 approval**
 - ✅ Block force pushes
 - ✅ Restrict deletions
 
