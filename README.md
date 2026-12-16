@@ -87,9 +87,9 @@ Update this table in the same PR that finishes a unit. Mark ✅ when the RTL is 
 | pc_unit, pc_control, vector_addr | A | ⬜ | ⬜ |
 | int_reset_halt, bht (bonus) | A | ⬜ | ⬜ |
 | if_id_reg | A | ⬜ | ⬜ |
-| control_unit, register_file | B | ⬜ | ⬜ |
-| hazard_unit, instr_sel | B | ⬜ | ⬜ |
-| id_ex1_reg | B | ⬜ | ⬜ |
+| control_unit, register_file | B | ✅ | ✅ |
+| hazard_unit, instr_sel | B | ✅ | ✅ |
+| id_ex1_reg | B | ✅ | ✅ |
 | alu, forwarding_unit, ccr_unit | C | ⬜ | ⬜ |
 | branch_unit, sp_unit, addr_calc | C | ⬜ | ⬜ |
 | ex1_ex2_reg, ex2_mem_reg | C | ⬜ | ⬜ |

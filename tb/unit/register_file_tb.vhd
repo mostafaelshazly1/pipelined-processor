@@ -1,11 +1,8 @@
 -------------------------------------------------------------------------------
 -- File        : register_file_tb.vhd
 -- Owner       : Mostafa Elshazly (B) - Decode (docs/TEAM.md)
--- Status      : SKELETON - write the test cases
+-- Status      : DONE
 -- Description : Unit testbench for register_file. Self-checking: every check prints PASS/FAIL, the summary is at the end.
--- TODO        :
---   * Write each register, read on both ports.
---   * Same-cycle write + read of the same register returns the new value (bypass).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -64,6 +61,17 @@ begin
         report "FAIL: " & msg severity error;
       end if;
     end procedure;
+    type expected_t is array (0 to 7) of word_t;
+    constant TEST_VALS : expected_t := (
+      0 => x"A0000001", -- R0 must be writable
+      1 => x"11111111",
+      2 => x"22222222",
+      3 => x"33333333",
+      4 => x"44444444",
+      5 => x"55555555",
+      6 => x"00000000", -- edge value: all zeros
+      7 => x"FFFFFFFF"  -- edge value: all ones on R7
+    );
   begin
     rst <= '1';
     wait for 2 * CLK_PERIOD;
@@ -71,11 +79,141 @@ begin
     rst <= '0';
 
     ---------------------------------------------------------------------------
-    -- TODO: test cases. Pattern:
-    --   <drive inputs>;
-    --   wait for CLK_PERIOD;          (or: wait until falling_edge(clk);)
-    --   check(<output> = <expected>, "what this checks");
+    -- 1. After reset, R0..R7 all read 0 on both ports
     ---------------------------------------------------------------------------
+    for i in 0 to 7 loop
+      rs1 <= std_logic_vector(to_unsigned(i, REG_W));
+      rs2 <= std_logic_vector(to_unsigned(7 - i, REG_W));
+      wait for 1 ns;
+      check(data1 = x"00000000" and data2 = x"00000000",
+            "post-reset R" & integer'image(i) & " and R" & integer'image(7 - i) & " are 0");
+    end loop;
+
+    ---------------------------------------------------------------------------
+    -- 2. Write each register R0..R7 and verify both read ports
+    ---------------------------------------------------------------------------
+    for i in 0 to 7 loop
+      wait until falling_edge(clk);
+      we      <= '1';
+      wr_addr <= std_logic_vector(to_unsigned(i, REG_W));
+      wr_data <= TEST_VALS(i);
+      wait until rising_edge(clk);
+      wait for 1 ns;
+    end loop;
+    we <= '0';
+
+    for i in 0 to 7 loop
+      rs1 <= std_logic_vector(to_unsigned(i, REG_W));
+      rs2 <= std_logic_vector(to_unsigned((i + 3) mod 8, REG_W));
+      wait for 1 ns;
+      check(data1 = TEST_VALS(i), "read back R" & integer'image(i) & " on data1");
+      check(data2 = TEST_VALS((i + 3) mod 8), "read back R" & integer'image((i + 3) mod 8) & " on data2");
+    end loop;
+
+    -- Same register on both ports simultaneously
+    rs1 <= "000";
+    rs2 <= "000";
+    wait for 1 ns;
+    check(data1 = TEST_VALS(0) and data2 = TEST_VALS(0), "read R0 on both ports simultaneously");
+
+    ---------------------------------------------------------------------------
+    -- 3. we = 0 does not write and does not bypass
+    ---------------------------------------------------------------------------
+    wait until falling_edge(clk);
+    we      <= '0';
+    wr_addr <= "001";
+    wr_data <= x"DEADBEEF";
+    rs1     <= "001";
+    rs2     <= "001";
+    wait for 1 ns;
+    check(data1 = TEST_VALS(1) and data2 = TEST_VALS(1), "we = 0 does not bypass wr_data");
+    wait until rising_edge(clk);
+    wait for 1 ns;
+    check(data1 = TEST_VALS(1) and data2 = TEST_VALS(1), "we = 0 does not overwrite R1 on rising edge");
+
+    ---------------------------------------------------------------------------
+    -- 4. Same-cycle write-through bypass (rs1 only, rs2 only, and both ports)
+    ---------------------------------------------------------------------------
+    -- Bypass on rs1 only
+    wait until falling_edge(clk);
+    we      <= '1';
+    wr_addr <= "010";
+    wr_data <= x"CAFE0002";
+    rs1     <= "010";
+    rs2     <= "011";
+    wait for 1 ns;
+    check(data1 = x"CAFE0002", "bypass on data1 when we=1 and wr_addr=rs1 (before rising edge)");
+    check(data2 = TEST_VALS(3), "no spurious bypass on data2 when wr_addr/=rs2");
+    wait until rising_edge(clk);
+    wait for 1 ns;
+    we <= '0';
+    wait for 1 ns;
+    check(data1 = x"CAFE0002", "R2 latched bypassed value after rising edge");
+
+    -- Bypass on rs2 only
+    wait until falling_edge(clk);
+    we      <= '1';
+    wr_addr <= "100";
+    wr_data <= x"BEEF0004";
+    rs1     <= "101";
+    rs2     <= "100";
+    wait for 1 ns;
+    check(data1 = TEST_VALS(5), "no spurious bypass on data1 when wr_addr/=rs1");
+    check(data2 = x"BEEF0004", "bypass on data2 when we=1 and wr_addr=rs2 (before rising edge)");
+    wait until rising_edge(clk);
+    wait for 1 ns;
+    we <= '0';
+    wait for 1 ns;
+    check(data2 = x"BEEF0004", "R4 latched bypassed value after rising edge");
+
+    -- Bypass on both ports simultaneously (R0 and R7)
+    wait until falling_edge(clk);
+    we      <= '1';
+    wr_addr <= "000";
+    wr_data <= x"12345678";
+    rs1     <= "000";
+    rs2     <= "000";
+    wait for 1 ns;
+    check(data1 = x"12345678" and data2 = x"12345678", "bypass on both ports for R0");
+    wait until rising_edge(clk);
+    wait for 1 ns;
+    we <= '0';
+    wait for 1 ns;
+    check(data1 = x"12345678" and data2 = x"12345678", "R0 latched bypassed value");
+
+    wait until falling_edge(clk);
+    we      <= '1';
+    wr_addr <= "111";
+    wr_data <= x"87654321";
+    rs1     <= "111";
+    rs2     <= "111";
+    wait for 1 ns;
+    check(data1 = x"87654321" and data2 = x"87654321", "bypass on both ports for R7");
+    wait until rising_edge(clk);
+    wait for 1 ns;
+    we <= '0';
+    wait for 1 ns;
+    check(data1 = x"87654321" and data2 = x"87654321", "R7 latched bypassed value");
+
+    ---------------------------------------------------------------------------
+    -- 5. 1-cycle mid-run reset clears all registers (takes priority over we=1)
+    ---------------------------------------------------------------------------
+    wait until falling_edge(clk);
+    rst     <= '1';
+    we      <= '1';
+    wr_addr <= "011";
+    wr_data <= x"99999999";
+    wait until rising_edge(clk);
+    wait for 1 ns;
+    rst <= '0';
+    we  <= '0';
+    for i in 0 to 7 loop
+      rs1 <= std_logic_vector(to_unsigned(i, REG_W));
+      rs2 <= std_logic_vector(to_unsigned(i, REG_W));
+      wait for 1 ns;
+      check(data1 = x"00000000" and data2 = x"00000000",
+            "1-cycle mid-run reset clears R" & integer'image(i));
+    end loop;
 
     report "register_file_tb finished: " & integer'image(checks) & " checks, " & integer'image(errors) & " errors" severity note;
     sim_done <= true;
