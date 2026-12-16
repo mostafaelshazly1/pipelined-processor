@@ -106,7 +106,7 @@ Owner of each step: the person whose units are added, pairing with D.
 
 ## Reviews
 
-Every PR needs one approval. Default reviewer:
+PRs need no approval: anyone can merge their own. If you want a review, ask:
 
 | PR from | Reviewed by |
 |---|---|
