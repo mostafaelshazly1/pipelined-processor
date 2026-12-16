@@ -9,7 +9,7 @@ python assembler/assembler.py programs/basic.asm
 python -m unittest assembler/test_assembler.py -v        # must pass before any PR
 ```
 
-**Status:** skeleton. The opcode and format tables are filled in from `docs/ISA.md`. The functions are TODO (owner: D).
+**Status:** DONE (owner: D). All unit tests and 17 golden program tests pass (`python assembler/test_assembler.py -v`).
 
 **Golden tests:** `tests/golden/<program>.json` has the exact non-zero words every `programs/<program>.asm` must produce. They were made by the reference assembler in the simulator. When the tests pass, the assembler matches the design exactly.
 

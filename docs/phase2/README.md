@@ -33,7 +33,7 @@ Other changes we made for Cyclone V ALM optimization and TA Q&A compliance (1-cy
 - [ ] One VHDL file that integrates everything (`rtl/top/processor.vhd`)
 - [ ] Simulation testbench that loads a program file and runs it (`tb/system/`, `sim/system/run_program.do`)
 - [ ] Waveform with **main signals only**: CLK, Reset, Interrupt, PC, SP, Flags, R0–R7, IN.PORT, OUT.PORT (`sim/system/wave.do`)
-- [ ] Assembler: .asm → memory file (`assembler/`)
+- [x] Assembler: .asm → memory file (`assembler/`)
 - [ ] Report: design changes after Phase 1 ([DESIGN_CHANGES.md](DESIGN_CHANGES.md))
 - [ ] Report: hazards handled and how
 - [ ] Quartus Flow Summary screenshot, **static build** (`DYN_PRED = false`), and the dynamic build if different. Save them here.
