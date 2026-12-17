@@ -28,7 +28,6 @@ architecture sim of forwarding_unit_tb is
   signal memwb_reg_write : std_logic := '0';
   signal fwd_a           : sel2_t := (others => '0');
   signal fwd_b           : sel2_t := (others => '0');
-  signal sim_done : boolean := false;
 begin
 
   dut : entity work.forwarding_unit
@@ -174,7 +173,6 @@ begin
 
 
     report "forwarding_unit_tb finished: " & integer'image(checks) & " checks, " & integer'image(errors) & " errors" severity note;
-    sim_done <= true;
     wait;
   end process;
 

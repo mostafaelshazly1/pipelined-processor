@@ -23,7 +23,6 @@ architecture sim of alu_tb is
   signal op      : aluop_t := (others => '0');
   signal result  : word_t := (others => '0');
   signal flags   : flags_t := (others => '0');
-  signal sim_done : boolean := false;
 begin
 
   dut : entity work.alu
@@ -152,7 +151,6 @@ begin
     check(result = ZERO, "INPORT: result follows in_port (zero)");
 
     report "alu_tb finished: " & integer'image(checks) & " checks, " & integer'image(errors) & " errors" severity note;
-    sim_done <= true;
     wait;
   end process;
 

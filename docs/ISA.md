@@ -54,7 +54,7 @@ Source: updated Phase 1 report (`docs/phase2/Phase1_Report.docx`), section 1, pl
 | RET | 11110 | 1 | `RET` | | | | |
 | RTI | 11111 | 1 | `RTI` | | | | |
 
-*(Unused opcodes `10110` and `10111` are don't-cares in `control_unit.vhd`.)*
+*(Unused opcodes `10110` and `10111` decode as a NOP in `control_unit.vhd`, the same as the reference simulator: DESIGN_CHANGES #24.)*
 
 ## Flags
 

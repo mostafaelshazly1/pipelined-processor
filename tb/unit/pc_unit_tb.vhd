@@ -1,12 +1,12 @@
 -------------------------------------------------------------------------------
 -- File        : pc_unit_tb.vhd
 -- Owner       : Moaz Amr (A) - Fetch & memory system (docs/TEAM.md)
--- Status      : SKELETON - write the test cases
+-- Status      : DONE
 -- Description : Unit testbench for pc_unit. Self-checking: every check prints PASS/FAIL, the summary is at the end.
--- TODO        :
---   * Each pc_src value (PCSRC_PC1, PCSRC_Q, PCSRC_REDIR) loads the right input.
---   * pc_write = 0 holds the value.
---   * 1-cycle reset gives 0.
+--               Inputs change after a falling edge and are checked at the next falling edge.
+--               Covers: each pc_src value loads the right input, unused select "11" acts as
+--               PC+1, pc_write = 0 holds, pc_plus1 output, wrap 4095 -> 0, a 1-cycle reset
+--               (exactly one rising edge) gives 0 and beats pc_write.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -63,18 +63,85 @@ begin
         report "FAIL: " & msg severity error;
       end if;
     end procedure;
-  begin
-    rst <= '1';
-    wait for 1 * CLK_PERIOD;
-    wait until falling_edge(clk);
-    rst <= '0';
 
-    ---------------------------------------------------------------------------
-    -- TODO: test cases. Pattern:
-    --   <drive inputs>;
-    --   wait for CLK_PERIOD;          (or: wait until falling_edge(clk);)
-    --   check(<output> = <expected>, "what this checks");
-    ---------------------------------------------------------------------------
+    procedure tick is
+    begin
+      wait until falling_edge(clk);
+    end procedure;
+
+    function a(n : natural) return addr_t is
+    begin
+      return std_logic_vector(to_unsigned(n, ADDR_W));
+    end function;
+  begin
+    -- 1-cycle reset: rst high across exactly one rising edge
+    rst <= '1';
+    tick;
+    rst <= '0';
+    check(pc = a(0), "1-cycle reset gives PC = 0");
+    check(pc_plus1 = a(1), "pc_plus1 = PC + 1 after reset");
+
+    -- PC + 1
+    pc_write <= '1';
+    pc_src   <= PCSRC_PC1;
+    tick;
+    check(pc = a(1), "PCSRC_PC1: 0 -> 1");
+    tick;
+    check(pc = a(2) and pc_plus1 = a(3), "PCSRC_PC1: 1 -> 2, pc_plus1 = 3");
+
+    -- q[11:0] (jump or LoadPC)
+    q_target     <= a(16#123#);
+    redir_target <= a(16#456#);
+    pc_src       <= PCSRC_Q;
+    tick;
+    check(pc = a(16#123#), "PCSRC_Q loads q_target (0x123)");
+    check(pc_plus1 = a(16#124#), "pc_plus1 follows the new PC");
+
+    -- RedirTarget (mispredict)
+    pc_src <= PCSRC_REDIR;
+    tick;
+    check(pc = a(16#456#), "PCSRC_REDIR loads redir_target (0x456)");
+
+    -- unused select acts as PC + 1
+    pc_src <= "11";
+    tick;
+    check(pc = a(16#457#), "unused pc_src 11 acts as PC + 1");
+
+    -- hold
+    pc_write <= '0';
+    pc_src   <= PCSRC_Q;
+    q_target <= a(16#ABC#);
+    tick;
+    check(pc = a(16#457#), "pc_write = 0 holds PC (PCSRC_Q ignored)");
+    pc_src <= PCSRC_PC1;
+    tick;
+    tick;
+    check(pc = a(16#457#), "pc_write = 0 holds PC over several cycles");
+
+    -- wrap at the top of the address space
+    pc_write <= '1';
+    pc_src   <= PCSRC_Q;
+    q_target <= a(4095);
+    tick;
+    check(pc = a(4095) and pc_plus1 = a(0), "PC = 4095, pc_plus1 wraps to 0");
+    pc_src <= PCSRC_PC1;
+    tick;
+    check(pc = a(0), "PC + 1 wraps 4095 -> 0");
+
+    -- reset beats pc_write (mid-run 1-cycle reset)
+    pc_src   <= PCSRC_Q;
+    q_target <= a(16#777#);
+    tick;
+    check(pc = a(16#777#), "loaded 0x777 before reset");
+    rst      <= '1';
+    pc_write <= '1';
+    pc_src   <= PCSRC_REDIR;
+    tick;
+    rst <= '0';
+    check(pc = a(0), "mid-run 1-cycle reset gives 0 although pc_write = 1");
+    pc_write <= '0';
+    tick;
+    check(pc = a(0), "after reset, pc_write = 0 keeps 0 (LoadPC will load M[0])");
 
     report "pc_unit_tb finished: " & integer'image(checks) & " checks, " & integer'image(errors) & " errors" severity note;
     sim_done <= true;

@@ -253,7 +253,7 @@ textarea{width:100%;min-height:340px;border:1.5px solid var(--rule);border-radiu
     <p><b>Hardware interrupt.</b> The INTR flag is injected at fetch: IF/ID gets IntInj = 1 and PC field = PC, and Decode runs HW-INT (opcode 00111, one word). IntInj is blocked in any cycle with JumpAny, Mispredict, LoadPC, a word-2 fetch, a Decode stall, StopFetch or halt. The flag clears only when the HW-INT passes EX2, so a flushed HW-INT is injected again.</p>
     <p><b>HLT and flags.</b> HLT is handled in Decode: the Halt flip-flop is set at once, PC freezes and NOPs are fed, while older instructions still finish. HLT carries no control bits down the pipeline. A mispredict clears Halt, in case the HLT was on the wrong path; otherwise only reset does. CCR is written at the end of EX1 (FlagEn mask, blocked on flush), so a branch in EX2 sees every older instruction's flags. Saved CCR is written by INT/HW-INT in EX2 and restored by RTI.</p>
     <p><b>Pipeline registers (311 FFs total incl. 14-bit IR Hold; data fields un-reset).</b> IF/ID 14 bits (PC field, Valid, IntInj). IR Hold 14 bits (<code>q[31:18]</code>). ID/EX1 117 bits: ctrl 20 (EX1 8, EX2 6, M 2, WB 4), PC field 12, Data1 32, Data2 32 (RF Rs2 or 32-bit <code>q</code>), Imm12 12, Rdst/Rs1/Rs2 9. EX1/EX2 71 bits (ctrl 12, <code>pc_or_base</code> 12, Result 32 [also carries PUSH/STD store data via <code>ALU_PASSB</code>], Imm12 12, Rdst 3). EX2/MEM 54 bits (ctrl 6, Result 32 [after EX2 <code>StoreSel</code> mux], MemAddr 12, Rdst 3, <code>int_idx</code> 1). MEM/WB 41 bits (<code>wb_ctrl</code> 4, <code>mtor</code> 1 from <code>EX2/MEM.mem_read</code>, Result 32, Rdst 3, <code>int_idx</code> 1). DYN_PRED adds the Pred bit to ID/EX1 and EX1/EX2 (118 and 72).</p>
-    <p><b>Stack pointer.</b> 12 bits, reset 4095, read and written only in EX2 (never flushed). One 12-bit add/sub outputs <code>sp_next</code>. SPOp 00 keep (addr <code>Rs+Off</code>), 01 SP − 1 (addr <code>SP</code>: PUSH, CALL, INT, HW-INT), 10 SP + 1 (addr <code>sp_next = SP + 1</code>: POP, RET, RTI); SPWrite = SPOp ≠ 00.</p>
+    <p><b>Stack pointer.</b> 12 bits, reset 4095, read and written only in EX2 (never flushed). One 12-bit adder serves both the memory address and SP ± 1 (DESIGN_CHANGES #23): SPOp 00 keep (addr <code>Rs+Off</code>), 01 SP − 1 (addr <code>SP</code>: PUSH, CALL, INT, HW-INT), 10 SP + 1 (addr <code>SP + 1</code>: POP, RET, RTI); SPWrite = SPOp ≠ 00, and SP loads the adder's sum.</p>
     <p><b>ALU area.</b> One adder does PASSA, PASSB, NOT, INC, ADD, SUB, CMP and IADD inside Cyclone V arithmetic-mode LUTs; one 33-bit logical left shifter does both shifts (bit 32 = SHL carry-out; logical SHR = reverse(SHL(reverse(A)))); a single 4:1 final mux selects Adder, AND, Shifter, or IN.PORT (<code>ALU_INPORT</code>).</p>
     <p><b>Interrupt clear.</b> IntClr = EX1/EX2.IsIntVec · HWIntInFlight clears the INTR latch as the HW-INT leaves EX2. HWIntInFlight is cleared on a flush, so a flushed HW-INT is injected again; a new interrupt edge wins over IntClr.</p>
   </div></details>
@@ -416,7 +416,7 @@ function initState(mem, src, inPort, dyn) {
   // Out of reset the VecRead-delay flip-flop is 1 and the memory has read M[0], so cycle 1 is LoadPC.
   return {cycle: 0, mem: mem.slice(), src, R: [0, 0, 0, 0, 0, 0, 0, 0], SP: 4095, Z: 0, N: 0, C: 0, sZ: 0, sN: 0, sC: 0, OUT: 0, IN: inPort >>> 0,
     PC: 0, q: mem[0], qWhat: 'M[0], the reset vector', qKind: 'vec', ifid: null, useHold: 0, irHold: 0, holdMeta: null, immWait: 0,
-    p1: null, p2: null, p3: null, p4: null, intPending: 0, halted: 0, vecLoad: 1, nextId: 1, swapPhase: 0,
+    p1: null, p2: null, p3: null, p4: null, intPending: 0, intrPrev: 0, halted: 0, vecLoad: 1, nextId: 1, swapPhase: 0,
     dyn: dyn ? 1 : 0, bht: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]};
 }
 const cloneState = s => ({...s, mem: s.mem.slice(), R: s.R.slice(), bht: s.bht.slice()});
@@ -653,7 +653,10 @@ function step(s0, intrIn) {
   s.vecLoad = vecRead ? 1 : 0;
   s.PC = nextPC & 0xFFF;
   if (e2 && e2.c.hw) s.intPending = 0;               // the INTR flag clears when the HW-INT passes EX2
-  if (intrIn && !s0.halted) s.intPending = 1;
+  const intrEdge = !!intrIn && !s0.intrPrev;        // INTR.IN rising edge (int_reset_halt edge detector)
+  if (intrEdge && (!s0.halted || taken)) s.intPending = 1;   // ignored while halted, except when a mispredict clears a wrong-path Halt
+  s.intrPrev = intrIn ? 1 : 0;
+  x.intrEdge = intrEdge;
 
   /* ---- log for Decode and Fetch ---- */
   {
@@ -678,7 +681,7 @@ function step(s0, intrIn) {
     }
   }
   if (inject) say('IF', 'Interrupt injected: IF/ID gets IntInj = 1 and PC field = PC = ' + hx(s0.PC, 3) + ', so the instruction there runs after RTI.', 'int');
-  if (intrIn) say('IF', s0.halted ? 'INTR.IN is high, but the CPU is halted: ignored.' : 'INTR.IN is high: the INTR flag ← 1. It is injected at the next cycle that is not blocked.', 'int');
+  if (intrIn) say('IF', !intrEdge ? 'INTR.IN is still high: no new rising edge, so no new request.' : (s0.halted && !taken) ? 'INTR.IN is high, but the CPU is halted: ignored.' : 'INTR.IN rising edge: the INTR flag ← 1' + (s0.halted ? ' (the HLT that set Halt is being flushed, so the request is kept)' : '') + '. It is injected at the next cycle that is not blocked.', 'int');
   const stopWhy = s0.halted ? 'the CPU is halted (Halt FF)' : loadPC ? 'this is a LoadPC cycle' : stopNow ? c.name + ' in Decode stops fetch' : stopFlight ? stopFlight.text + ' is still in flight' : '';
   const srcName = {load: 'LoadPC ← q[11:0]', br: 'RedirTarget (Mispredict)', jump: 'JTarget = q[11:0] (JumpAny)', hold: 'hold (PCWrite = 0)', pc1: 'PC + 1'}[pcSrc];
   if (addrSel === 2) say('IF', 'No fetch: the memory is busy with the Memory stage. PC stays ' + hx(s0.PC, 3) + (pcSrc !== 'hold' ? ', then PC ← ' + hx(s.PC, 3) + ' (' + srcName + ')' : '') + '.', 'struct');
@@ -1009,12 +1012,10 @@ const COMPS = [
     role: 'Chooses where a mispredicted branch sends PC: its target Imm[11:0] if it was predicted not taken, or its fall-through (PC field = A + 2) if it was predicted taken. Pred alone is the select. With DYN_PRED = false it always passes Imm[11:0] and synthesis removes it.'},
   {id: 'sp', kind: 'box', x: 1450, y: 290, w: 60, h: 36, title: 'SP', live: 0, name: 'Stack pointer (SP)', stage: 'EX2', reg: 1,
     role: 'A 12-bit register that points at the next free stack slot. It resets to 4095, the top of memory, and the stack grows downward. It is read and written only in EX2, which is never flushed, so every change is final and there is no SP hazard. SPWrite = SPOp ≠ 00.'},
-  {id: 'spu', kind: 'box', x: 1540, y: 290, w: 70, h: 36, title: 'SP ± 1', name: 'SP ± 1 adder', stage: 'EX2',
-    role: 'SPOp 10 (PUSH, CALL, INT, HW-INT) gives SP − 1; SPOp 01 (POP, RET, RTI) gives SP + 1, which is also the address a pop reads. SPOp 00 leaves SP alone.'},
-  {id: 'addr', kind: 'box', x: 1450, y: 440, w: 90, h: 40, title: 'Rs + Offset', name: 'Address adder', stage: 'EX2',
-    role: 'Computes the address for LDD/STD: the base register plus the offset written in the instruction.'},
-  {id: 'asmux', kind: 'mux', x: 1650, y: 445, w: 24, h: 75, ins: [[460, '0'], [482, '1'], [505, '2']], name: 'AddrSrc mux', stage: 'EX2',
-    role: 'Picks the memory address for this instruction: base + offset, the current SP (push), or SP + 1 (pop).'},
+  {id: 'addr', kind: 'box', x: 1450, y: 440, w: 90, h: 40, title: 'Shared adder', name: 'Shared EX2 adder (12-bit)', stage: 'EX2',
+    role: 'The one 12-bit adder of EX2 (DESIGN_CHANGES #23). SPOp picks its operands: 00 (LDD, STD) gives Rs + Offset; 01 (PUSH, CALL, INT, HW-INT) gives SP + 0xFFF = SP − 1; 10 (POP, RET, RTI) gives SP + 1. The sum goes to the SP register (loaded when SPOp ≠ 00) and to the address mux. Each instruction needs only one of these sums, so sharing the adder costs no cycle.'},
+  {id: 'asmux', kind: 'mux', x: 1650, y: 445, w: 24, h: 75, ins: [[460, '0'], [482, '1']], name: 'Address mux', stage: 'EX2',
+    role: 'Picks the memory address: the adder sum (Rs + Offset for LDD/STD, SP + 1 for a pop), or the current SP for a push (SPOp = 01).'},
   {id: 'sccr', kind: 'box', x: 1450, y: 620, w: 80, h: 34, title: 'Saved CCR', live: 0, name: 'Saved CCR', stage: 'EX2', reg: 1,
     role: 'A safe copy of the flags. INT and hardware interrupts save them here and RTI puts them back, so the interrupted program never notices the handler changed them.'},
   // ---------- Memory ----------
@@ -1227,21 +1228,19 @@ const WIRES = [
     role: 'Throws away the three wrong-path instructions after a mispredict, stops the one in EX1 from changing the flags, and clears the HDU\'s ImmWait and UseHold so a held wrong-path instruction is never replayed.'},
   {id: 'clrflag', name: 'ClrFlag', k: 'c', w: 1, from: 'bu', to: 'ccru', p: ['M1590 232V270H1617V725H1215V690'], lab: [1621, 410, 'ClrFlag'],
     role: 'Clears the flag the jump used, as the spec requires (e.g. JZ taken → Z = 0).'},
-  {id: 'spop', name: 'SPOp', k: 'c', w: 2, from: 'exex', to: 'spu', p: ['M1386 258H1560V290'], lab: [1500, 254, 'SPOp /2'],
-    role: 'Push (−1), pop (+1) or leave SP alone.'},
-  {id: 'sp_spu', name: 'SP → ±1', k: 'd', w: 12, from: 'sp', to: 'spu', p: ['M1510 300H1540'], role: 'Current SP into the adder.'},
-  {id: 'spu_sp', name: 'SP ± 1 → SP', k: 'd', w: 12, from: 'spu', to: 'sp', p: ['M1540 318H1510'], role: 'The updated SP.'},
+  {id: 'spop', name: 'SPOp → SP (SPWrite = SPOp ≠ 00)', k: 'c', w: 2, from: 'exex', to: 'sp', p: ['M1386 258H1495V290'], lab: [1420, 254, 'SPOp /2'],
+    role: 'SP is loaded with the adder sum when SPOp ≠ 00 (01 = SP − 1, 10 = SP + 1).'},
+  {id: 'sp_spu', name: 'SP → shared adder', k: 'd', w: 12, from: 'sp', to: 'addr', p: ['M1480 326V440'], j: [[1480, 360]], role: 'Current SP into the shared adder (PUSH/POP-type instructions).'},
+  {id: 'spu_sp', name: 'Sum → SP', k: 'd', w: 12, from: 'addr', to: 'sp', p: ['M1540 450H1560V318H1510'], role: 'The updated SP: the adder sum (SP − 1 or SP + 1).'},
   {id: 'sp_as', name: 'SP (push address)', k: 'd', w: 12, from: 'sp', to: 'asmux', p: ['M1480 326V360H1625V482H1650'], lab: [1484, 356, 'SP /12'],
     role: 'A push writes at the current SP, then SP goes down.'},
-  {id: 'spu_as', name: 'SP + 1 (pop address)', k: 'd', w: 12, from: 'spu', to: 'asmux', p: ['M1610 308H1640V505H1650'], lab: [1614, 302, 'SP+1'],
-    role: 'A pop first moves SP up, then reads there.'},
   {id: 'res_addr', name: 'Base (Result) → address adder', k: 'd', w: 32, from: 'exex', to: 'addr', p: ['M1386 390H1430V450H1450'], j: [[1430, 390]],
     role: 'The base register for LDD/STD, passed through the ALU in EX1.'},
   {id: 'imm_addr', name: 'Offset Imm[11:0]', k: 'd', w: 12, from: 'exex', to: 'addr', p: ['M1386 525H1440V470H1450'], lab: [1388, 521, 'Imm[11:0] /12'],
     role: 'The offset written in the LDD/STD instruction.'},
-  {id: 'addr_as', name: 'Rs + Offset', k: 'd', w: 12, from: 'addr', to: 'asmux', p: ['M1540 460H1650'], role: 'The load/store address.'},
-  {id: 'addrsrc', name: 'AddrSrc', k: 'c', w: 2, from: 'exex', to: 'asmux', p: ['M1386 428H1662V449'], lab: [1560, 424, 'AddrSrc /2'],
-    role: 'Which address to use: 0 = base + offset, 1 = SP (push), 2 = SP + 1 (pop).'},
+  {id: 'addr_as', name: 'Sum (Rs + Offset, or SP + 1)', k: 'd', w: 12, from: 'addr', to: 'asmux', p: ['M1540 460H1650'], role: 'The adder sum: the load/store address, or the pop address SP + 1.'},
+  {id: 'addrsrc', name: 'SPOp (adder operands, address select)', k: 'c', w: 2, from: 'exex', to: 'asmux', p: ['M1386 428H1662V449', 'M1520 428V440'], j: [[1520, 428]], lab: [1560, 424, 'SPOp /2'],
+    role: 'SPOp picks the adder operands (00: Rs + Offset, otherwise SP ± 1) and the address: SP when SPOp = 01 (push), else the sum.'},
   {id: 'as_mem', name: 'MemAddr', k: 'd', w: 12, from: 'asmux', to: 'exmem', p: ['M1674 482H1780'], lab: [1690, 476, 'MemAddr /12'],
     role: 'The finished memory address, ready for the Memory stage.'},
   {id: 'saverest', name: 'SaveCCR / RestoreCCR', k: 'c', w: 2, from: 'exex', to: 'sccr', p: ['M1386 612H1520V620'], lab: [1450, 608, 'Save / Restore'],
@@ -1345,7 +1344,7 @@ function activity(k) {
   if (ircEv) {
     const b = [];
     if (s0.halted) b.push(x.taken ? 'Halt was set, but a mispredict is flushing the wrong path that HLT was on, so Halt clears.' : 'The Halt flip-flop is set: PC is frozen and only NOPs enter Decode until reset (or a mispredict, if the HLT was on a wrong path).');
-    if (x.intrIn) b.push(s0.halted ? 'INTR.IN is high but ignored (halted).' : 'INTR.IN is high: the INTR flag is set.');
+    if (x.intrIn) b.push(!x.intrEdge ? 'INTR.IN is still high: no new edge, no new request.' : (s0.halted && !x.taken) ? 'INTR.IN is high but ignored (halted).' : 'INTR.IN rising edge: the INTR flag is set.');
     if (x.inject) b.push('An interrupt is waiting and nothing blocks it, so IntInj = 1: IF/ID gets the HW-INT slot with PC field = PC.');
     else if (s0.intPending && !s0.halted) b.push('An interrupt is waiting, but IntInj is blocked: ' + (x.blockWhy || 'its HW-INT is already in flight') + '.');
     if (s0.intPending && !s.intPending) b.push('IntClr = EX1/EX2.IsIntVec · HWIntInFlight = 1: the HW-INT is in EX2 and can no longer be flushed, so the INTR latch clears.');
@@ -1518,12 +1517,12 @@ function activity(k) {
       if (x.clr) w('clrflag', 'ev', ec.cond + ' ← 0');
     }
     if (ec.spOp) {
-      c('sp', 'on', ec.spOp + ': SP ' + x.spOld + ' → ' + x.spNew + '.'); c('spu', 'on', ec.spOp === 'push' ? 'SP − 1 = ' + x.spNew : 'SP + 1 = ' + x.spNew + ' (also the pop address).');
+      c('sp', 'on', ec.spOp + ': SP ' + x.spOld + ' → ' + x.spNew + '.'); c('addr', 'on', ec.spOp === 'push' ? 'SP + 0xFFF = SP − 1 = ' + x.spNew + ' (SP ← sum; the push address is the old SP).' : 'SP + 1 = ' + x.spNew + ' (SP ← sum, and the sum is the pop address).');
       w('spop', 'on', ec.spOp); w('sp_spu', 'on', String(x.spOld)); w('spu_sp', 'on', String(x.spNew));
-      if (ec.spOp === 'push') w('sp_as', 'on', String(x.spOld & 0xFFF)); else w('spu_as', 'on', String(x.spNew & 0xFFF));
+      if (ec.spOp === 'push') w('sp_as', 'on', String(x.spOld & 0xFFF)); else w('addr_as', 'on', hx(x.spNew & 0xFFF, 3));
     }
     if (ec.addrSrc === 'base') { c('addr', 'on', hx(e2.result) + ' + ' + hx(e2.imm12, 3) + ' = ' + hx(x.e2addr, 3) + ' (12-bit address).'); w('res_addr', 'on', hx(e2.result)); w('imm_addr', 'on', hx(e2.imm12, 3)); w('addr_as', 'on', hx(x.e2addr, 3)); }
-    if (ec.addrSrc) { const v = {base: 0, sp: 1, sp1: 2}[ec.addrSrc]; c('asmux', 'on', 'AddrSrc = ' + v + ' → MemAddr = ' + hx(x.e2addr, 3) + '.'); w('addrsrc', 'on', v + ' (' + {base: 'Rs + Offset', sp: 'SP', sp1: 'SP + 1'}[ec.addrSrc] + ')'); w('as_mem', 'on', hx(x.e2addr, 3)); }
+    if (ec.addrSrc) { const v = {base: 0, sp: 1, sp1: 0}[ec.addrSrc]; c('asmux', 'on', 'Select ' + v + ' → MemAddr = ' + hx(x.e2addr, 3) + '.'); w('addrsrc', 'on', {base: '00 (Rs + Offset)', sp: '01 (push: address SP)', sp1: '10 (pop: address SP + 1)'}[ec.addrSrc]); w('as_mem', 'on', hx(x.e2addr, 3)); }
     if (ec.saveCCR) { c('sccr', 'ev', 'Saves ' + flg(s0.Z, s0.N, s0.C) + ' (' + ec.name + ').'); w('saverest', 'ev', 'SaveCCR'); w('ccr_sccr', 'ev', flg(s0.Z, s0.N, s0.C)); if (!C.ccr) c('ccr', 'on', 'Copied into Saved CCR.'); }
     if (ec.restoreCCR) { c('sccr', 'ev', 'Gives back ' + flg(s0.sZ, s0.sN, s0.sC) + ' to the CCR (RTI).'); w('saverest', 'ev', 'RestoreCCR'); w('sccr_ccru', 'ev', flg(s0.sZ, s0.sN, s0.sC)); }
     w('ctrl_m', 'on', ec.name);

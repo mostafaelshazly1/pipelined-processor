@@ -27,7 +27,6 @@ architecture sim of branch_unit_tb is
   signal bht_upd_en    : std_logic := '0';
   signal bht_upd_idx   : bhtidx_t := (others => '0');
   signal bht_upd_taken : std_logic := '0';
-  signal sim_done : boolean := false;
 begin
 
   dut : entity work.branch_unit
@@ -58,11 +57,6 @@ begin
         report "FAIL: " & msg severity error;
       end if;
     end procedure;
-
-    function a(n : natural) return addr_t is
-    begin
-      return std_logic_vector(to_unsigned(n, ADDR_W));
-    end function;
 
     function fl(z, n, c : std_logic) return flags_t is
       variable f : flags_t;
@@ -167,7 +161,6 @@ begin
 
 
     report "branch_unit_tb finished: " & integer'image(checks) & " checks, " & integer'image(errors) & " errors" severity note;
-    sim_done <= true;
     wait;
   end process;
 

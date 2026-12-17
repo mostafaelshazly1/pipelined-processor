@@ -40,7 +40,7 @@ The split follows the pipeline: each member owns one area end to end (RTL + unit
 | `rtl/decode/instr_sel.vhd` | 14-bit IR Hold (`[31:18]`, un-reset) + InstrSel mux |
 | `rtl/pipeline_regs/id_ex1_reg.vhd` | ID/EX1 (117 bits, 118 with Pred; `imm12` 12-bit, data un-reset) |
 
-**Watch out for:** InstrSel must come from flip-flops only (no combinational loop), and there is no hazard check in the ImmWait or SWAP-B cycle. Write `docs/CONTROL_SIGNALS.md` into the control unit exactly (20-bit `ctrl_t`, `'-'` on `10110`/`10111`). `ID/EX1.Data2` receives full 32-bit `q` when `alu_src = 1` (muxed in top).
+**Watch out for:** InstrSel must come from flip-flops only (no combinational loop), and there is no hazard check in the ImmWait or SWAP-B cycle. Write `docs/CONTROL_SIGNALS.md` into the control unit exactly (20-bit `ctrl_t`; `10110`/`10111` decode as a NOP, DESIGN_CHANGES #24). `ID/EX1.Data2` receives full 32-bit `q` when `alu_src = 1` (muxed in top).
 
 ## C · Youssif Ahmed: Execute 1 and Execute 2
 
@@ -50,8 +50,8 @@ The split follows the pipeline: each member owns one area end to end (RTL + unit
 | `rtl/execute/forwarding_unit.vhd` | newest-wins (R0 writable), `SwapB` skips EX1/EX2, `alu_src=1` forces `fwd_b = FWD_RF` |
 | `rtl/execute/ccr_unit.vhd` | `flag_op` (2-bit), CCR, Saved CCR (`save_ccr = is_int_vec`) |
 | `rtl/execute/branch_unit.vhd` | `jcc_op` (2-bit), `pc_or_base`, Mispredict, RedirTarget, ClrFlag, BHT update |
-| `rtl/execute/sp_unit.vhd` | SP (12-bit, reset 4095), **one** 12-bit add/sub (`sp_next` doubles as `SP+1`) |
-| `rtl/execute/addr_calc.vhd` | `pc_or_base` + Offset, mux controlled directly by `sp_op` |
+| `rtl/execute/sp_unit.vhd` | SP register (12-bit, reset 4095); its next value comes from the one EX2 adder in `addr_calc` (DESIGN_CHANGES #23) |
+| `rtl/execute/addr_calc.vhd` | the **one** EX2 12-bit adder: `pc_or_base` + Offset (LDD/STD) or SP ± 1 (stack), operands and address muxed by `sp_op` (#23) |
 | `rtl/pipeline_regs/ex1_ex2_reg.vhd` | EX1/EX2 (71 bits, 72 with Pred; no Data2; `pc_or_base`) |
 | `rtl/pipeline_regs/ex2_mem_reg.vhd` | EX2/MEM (54 bits; no Data2/PC; 1-bit `int_idx`) |
 
@@ -83,12 +83,12 @@ Fill in the dates. The Phase 2 demo is in **week 13**.
 | M0 | Repo set up, everyone cloned, `do sim/compile.do` runs | all | every skeleton compiles | |
 | M1 | Leaf units written + unit testbenches pass | each owner | all ✅ in README status table | |
 | M1 | Assembler works on all `programs/*.asm` | D | `.mem` files load in ModelSim | |
-| M2 | Integration step 1–2: Fetch + Decode | A, B, D | NOP/INC program shows the right PC and IF/ID | |
-| M3 | Integration step 3–5: whole pipeline | all | `basic.asm`, `two_word.asm`, `forwarding.asm`, `io.asm`, `flags.asm`, `swap.asm` pass | |
-| M4 | Memory, branches, hazards | all | `load_use.asm`, `structural.asm`, `stack.asm`, `branch.asm` pass | |
-| M5 | Interrupts, CALL/RET/INT/RTI, HLT | A, D | `call_ret.asm`, `int.asm`, `hwint.asm`, `int_branch.asm`, `halt.asm`, `halt_wrong_path.asm` pass | |
+| M2 | Integration step 1–2: Fetch + Decode | A, B, D | NOP/INC program shows the right PC and IF/ID | ✅ 2026-12-17 |
+| M3 | Integration step 3–5: whole pipeline | all | `basic.asm`, `two_word.asm`, `forwarding.asm`, `io.asm`, `flags.asm`, `swap.asm` pass | ✅ 2026-12-17 |
+| M4 | Memory, branches, hazards | all | `load_use.asm`, `structural.asm`, `stack.asm`, `branch.asm` pass | ✅ 2026-12-17 |
+| M5 | Interrupts, CALL/RET/INT/RTI, HLT | A, D | `call_ret.asm`, `int.asm`, `hwint.asm`, `int_branch.asm`, `halt.asm`, `halt_wrong_path.asm` pass | ✅ 2026-12-17 |
 | M6 | Quartus: static build, Flow Summary, no latches, M10K bits > 0 | D + all | screenshot in `docs/phase2/` | |
-| M7 | Bonus: `DYN_PRED = true` passes **all** programs (try `dyn_loop.asm`) | A, C | both builds pass | |
+| M7 | Bonus: `DYN_PRED = true` passes **all** programs (try `dyn_loop.asm`) | A, C | both builds pass | ✅ 2026-12-17 (simulation) |
 | M8 | Phase 2 report: design changes + hazards | all | `docs/phase2/` | |
 
 ## Integration order

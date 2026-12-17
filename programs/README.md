@@ -22,6 +22,8 @@ do sim/system/run_program.do programs/build/basic.mem 300
 | `stack.asm` | PUSH and POP |
 | `swap.asm` | SWAP as two MOVs (one write port) |
 | `io.asm` | IN and OUT |
+| `io_all_ones.asm` | IN.PORT = 0xFFFFFFFF: all 32 bits reach R1 and OUT.PORT; INC wraps to 0 |
+| `io_bit31.asm` | IN.PORT = 0x80000000: only bit 31 set (the case a signed TB generic can break) |
 | `int.asm` | INT instruction and RTI |
 | `hwint.asm` | Hardware interrupt (INTR.IN) |
 | `int_branch.asm` | Interrupt meets a mispredicted branch |

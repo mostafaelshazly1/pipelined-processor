@@ -215,6 +215,34 @@ begin
             "1-cycle mid-run reset clears R" & integer'image(i));
     end loop;
 
+    ---------------------------------------------------------------------------
+    -- 6. After a reset: the first write to a register shows on both ports, and
+    --    the other registers (which held values before the reset) still read 0
+    --    (matters when the storage itself has no reset, e.g. MLAB + valid bits)
+    ---------------------------------------------------------------------------
+    wait until falling_edge(clk);
+    we <= '1'; wr_addr <= "101"; wr_data <= x"0000ABCD";
+    rs1 <= "101"; rs2 <= "010";
+    wait for 1 ns;
+    check(data1 = x"0000ABCD" and data2 = x"00000000", "first write after reset: bypass on data1, R2 still 0");
+    wait until rising_edge(clk);
+    wait for 1 ns;
+    we <= '0';
+    wait for 1 ns;
+    check(data1 = x"0000ABCD", "first write after reset: R5 read on data1");
+    rs1 <= "000"; rs2 <= "101";
+    wait for 1 ns;
+    check(data1 = x"00000000" and data2 = x"0000ABCD", "first write after reset: R5 on data2, R0 (stale before reset) still 0");
+    for i in 0 to 7 loop
+      if i /= 5 then
+        rs1 <= std_logic_vector(to_unsigned(i, REG_W));
+        rs2 <= std_logic_vector(to_unsigned(i, REG_W));
+        wait for 1 ns;
+        check(data1 = x"00000000" and data2 = x"00000000",
+              "after reset + one write: R" & integer'image(i) & " still reads 0 on both ports");
+      end if;
+    end loop;
+
     report "register_file_tb finished: " & integer'image(checks) & " checks, " & integer'image(errors) & " errors" severity note;
     sim_done <= true;
     wait;

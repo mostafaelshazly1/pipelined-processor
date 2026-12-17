@@ -55,7 +55,7 @@ A 32-bit RISC-like processor with a 6-stage pipeline (IF, ID, EX1, EX2, MEM, WB)
 ├── sim/                    ModelSim scripts
 │   ├── compile.do          compiles all RTL in order
 │   ├── unit/<name>.do      runs one unit testbench
-│   └── system/             run_program.do, wave.do (demo waveform)
+│   └── system/             run_program.do, run_all.do (regression), wave.do (demo waveform)
 ├── assembler/              Python assembler: .asm → .mem (ModelSim) + .mif (Quartus)
 ├── programs/               test programs (.asm) with expected results
 └── quartus/                Quartus Prime Lite 16.1 project (5CSEMA5F31C6)
@@ -72,6 +72,7 @@ python assembler/assembler.py programs/basic.asm      # → programs/build/basic
 ```tcl
 do sim/unit/alu.do                                                 # one unit test
 do sim/system/run_program.do programs/build/basic.mem 300    # whole CPU, 300 cycles
+do sim/system/run_all.do                                     # every program, both builds, self-checking
 ```
 
 **3. Synthesize:** open `quartus/processor.qpf` in Quartus Prime Lite **16.1**, then *Processing → Start Compilation* and check *Flow Summary*. See [`quartus/README.md`](quartus/README.md).
@@ -83,10 +84,10 @@ Update this table in the same PR that finishes a unit. Mark ✅ when the RTL is 
 | Unit | Owner | RTL | Testbench |
 |---|---|---|---|
 | cpu_pkg | all | ✅ | – |
-| memory, addr_sel | A | ⬜ | ⬜ |
-| pc_unit, pc_control, vector_addr | A | ⬜ | ⬜ |
-| int_reset_halt, bht (bonus) | A | ⬜ | ⬜ |
-| if_id_reg | A | ⬜ | ⬜ |
+| memory, addr_sel | A | ✅ | ✅ |
+| pc_unit, pc_control, vector_addr | A | ✅ | ✅ |
+| int_reset_halt, bht (bonus) | A | ✅ | ✅ |
+| if_id_reg | A | ✅ | ✅ |
 | control_unit, register_file | B | ✅ | ✅ |
 | hazard_unit, instr_sel | B | ✅ | ✅ |
 | id_ex1_reg | B | ✅ | ✅ |
@@ -94,7 +95,7 @@ Update this table in the same PR that finishes a unit. Mark ✅ when the RTL is 
 | branch_unit, sp_unit, addr_calc | C | ✅ | ✅ |
 | ex1_ex2_reg, ex2_mem_reg | C | ✅ | ✅ |
 | mem_stage, wb_stage, mem_wb_reg | D | ✅ | ✅ |
-| processor (top) | D + all | ⬜ | ⬜ |
+| processor (top) | D + all | ✅ | ✅ |
 | assembler | D | ✅ | ✅ |
 
 ## Team
