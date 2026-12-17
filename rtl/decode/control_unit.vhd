@@ -5,7 +5,8 @@
 -- Description : Control unit: opcode -> 20-bit control word + Decode-only signals.
 --               SWAP becomes SWAP-A (swap_phase = 0), then SWAP-B (swap_phase = 1).
 --               HLT asserts both id_ctrl.is_hlt and id_ctrl.stop_fetch (ctrl stays all zero).
---               Unused opcodes ("10110", "10111") are assigned don't-cares ('-') for Cyclone V LUTs.
+--               Unused opcodes ("10110", "10111") decode as a NOP (DESIGN_CHANGES #24), the same as the
+--               reference simulator, so an issued or wrong-path reserved word is harmless and deterministic.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -22,14 +23,6 @@ entity control_unit is
 end entity control_unit;
 
 architecture rtl of control_unit is
-
-  constant CTRL_DC : ctrl_t := (
-    ex1 => (alu_op => "----", alu_src => '-', flag_op => "--", swap_b => '-'),
-    ex2 => (jcc_op => "--", sp_op => "--", store_sel => '-', restore_ccr => '-'),
-    mem => (mem_read => '-', mem_write => '-'),
-    wb  => (reg_write => '-', out_en => '-', is_ret_load => '-', is_int_vec => '-')
-  );
-  constant ID_CTRL_DC : id_ctrl_t := (others => '-');
 
 begin
 
@@ -232,12 +225,7 @@ begin
         ctrl.wb.is_ret_load  <= '1';
         id_ctrl.stop_fetch   <= '1';
 
-      when "10110" | "10111" =>
-        -- Unused opcodes: don't-cares minimize Cyclone V LUTs.
-        ctrl    <= CTRL_DC;
-        id_ctrl <= ID_CTRL_DC;
-
-      when others =>
+      when others =>   -- includes the unused opcodes 10110 and 10111: a NOP (#24)
         ctrl    <= CTRL_NOP;
         id_ctrl <= ID_CTRL_NOP;
     end case;

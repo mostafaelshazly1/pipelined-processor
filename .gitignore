@@ -31,3 +31,7 @@ Thumbs.db
 .vscode/
 .idea/
 *~
+
+# tools/simcheck output
+tools/simcheck/out/
+sim/system/runner_tests/build/

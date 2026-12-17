@@ -22,7 +22,6 @@ architecture sim of mem_stage_tb is
   signal mem_we       : std_logic := '0';
   signal mem_din      : word_t := (others => '0');
   signal mem_addr_out : addr_t := (others => '0');
-  signal sim_done : boolean := false;
 begin
 
   dut : entity work.mem_stage
@@ -165,7 +164,6 @@ begin
     check(mem_addr_out = x"200", "After reset release: mem_addr_out = 0x200");
 
     report "mem_stage_tb finished: " & integer'image(checks) & " checks, " & integer'image(errors) & " errors" severity note;
-    sim_done <= true;
     wait;
   end process;
 

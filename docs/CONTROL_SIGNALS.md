@@ -47,7 +47,7 @@ Down the pipeline: ID/EX1 has 20, EX1/EX2 has 12, EX2/MEM has 6, MEM/WB has 5 (`
 
 ## Signals per instruction
 
-Anything not listed is 0 (`alu_op` defaults to `ALU_PASSA`, `flag_op` to `FLAGOP_NONE`, `jcc_op` to `JCC_NONE`, `sp_op` to `SPOP_KEEP`). Unused opcodes (`10110`, `10111`) should be assigned don't-cares (`'-'`) in `control_unit.vhd` to minimize LUTs.
+Anything not listed is 0 (`alu_op` defaults to `ALU_PASSA`, `flag_op` to `FLAGOP_NONE`, `jcc_op` to `JCC_NONE`, `sp_op` to `SPOP_KEEP`). Unused opcodes (`10110`, `10111`) decode as a NOP (`CTRL_NOP`, `ID_CTRL_NOP`) in `control_unit.vhd`, the same as the reference simulator (DESIGN_CHANGES #24).
 
 | Instr | Signals |
 |---|---|

@@ -2,11 +2,13 @@
 -- File        : addr_calc.vhd
 -- Owner       : Youssif Ahmed (C) - Execute 1 & 2 (docs/TEAM.md)
 -- Status      : DONE
--- Description : EX2 memory address: Rs + Offset adder (12-bit, wraps at 4096) and a 3-to-1 mux
---               controlled directly by sp_op:
---                 SPOP_KEEP -> base + offset (LDD, STD)
---                 SPOP_DEC  -> sp            (PUSH, CALL, INT, HW-INT)
---                 SPOP_INC  -> sp_next       (POP, RET, RTI: sp_next = sp + 1)
+-- Description : The ONE 12-bit adder of EX2 (wraps at 4096), shared by the memory address
+--               and the SP update (DESIGN_CHANGES #23). Each EX2 instruction needs only one
+--               of the two sums, so sp_op selects the operands:
+--                 sp_op      sum               mem_addr        SP after the edge (sp_unit)
+--                 SPOP_KEEP  base + offset     sum             unchanged   (LDD, STD)
+--                 SPOP_DEC   sp + 0xFFF (-1)   sp              sum         (PUSH, CALL, INT, HW-INT)
+--                 SPOP_INC   sp + 1            sum             sum         (POP, RET, RTI)
 --               The offset is the low 12 bits of the sign-extended word 2, so a negative
 --               offset works through the wrap-around.
 -------------------------------------------------------------------------------
@@ -19,21 +21,25 @@ entity addr_calc is
   port (
     base     : in  addr_t;  -- EX1/EX2.pc_or_base (FwdA[11:0] for LDD/STD)
     offset   : in  addr_t;  -- EX1/EX2.imm12
-    sp       : in  addr_t;  -- from sp_unit
-    sp_next  : in  addr_t;  -- from sp_unit (SP + 1 during SPOP_INC)
+    sp       : in  addr_t;  -- from sp_unit (current SP)
     sp_op    : in  sel2_t;  -- EX1/EX2.ex2_ctrl.sp_op (SPOP_KEEP / SPOP_DEC / SPOP_INC)
-    mem_addr : out addr_t   -- to EX2/MEM
+    mem_addr : out addr_t;  -- to EX2/MEM
+    sp_sum   : out addr_t   -- to sp_unit: SP + 1 on SPOP_INC, SP - 1 on SPOP_DEC
   );
 end entity addr_calc;
 
 architecture rtl of addr_calc is
-  signal sum : addr_t;
+  signal opa, opb, sum : addr_t;
 begin
 
-  sum <= std_logic_vector(unsigned(base) + unsigned(offset));
+  opa <= base   when sp_op = SPOP_KEEP else sp;
+  opb <= offset when sp_op = SPOP_KEEP else
+         std_logic_vector(to_unsigned(1, ADDR_W)) when sp_op = SPOP_INC else
+         (others => '1');                                  -- -1 for SPOP_DEC
 
-  mem_addr <= sp      when sp_op = SPOP_DEC else
-              sp_next when sp_op = SPOP_INC else
-              sum;
+  sum <= std_logic_vector(unsigned(opa) + unsigned(opb));
+
+  mem_addr <= sp when sp_op = SPOP_DEC else sum;
+  sp_sum   <= sum;
 
 end architecture rtl;

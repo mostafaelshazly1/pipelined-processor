@@ -8,8 +8,9 @@ set_global_assignment -name LAST_QUARTUS_VERSION 16.1.0
 set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
 set_global_assignment -name VHDL_INPUT_VERSION VHDL_1993
 
-# Ranking build: static prediction. For the bonus build set it to ON
-set_parameter -name DYN_PRED OFF
+# Ranking build: static prediction. For the bonus build set it to true.
+# Use true/false: Quartus reads ON/OFF as VHDL names and fails ("object OFF is used but not declared").
+set_parameter -name DYN_PRED false
 
 # RTL files, same order as sim/compile.do. Add new files here too.
 set_global_assignment -name VHDL_FILE ../rtl/pkg/cpu_pkg.vhd

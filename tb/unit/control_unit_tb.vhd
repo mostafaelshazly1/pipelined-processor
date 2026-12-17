@@ -2,8 +2,9 @@
 -- File        : control_unit_tb.vhd
 -- Owner       : Mostafa Elshazly (B) - Decode (docs/TEAM.md)
 -- Status      : DONE
--- Description : Unit testbench for control_unit. Self-checking: tests all 30 used opcodes
---               (skipping don't-care 10110/10111), SWAP-A / SWAP-B, and HLT (is_hlt + stop_fetch).
+-- Description : Unit testbench for control_unit. Self-checking: tests all 30 used opcodes,
+--               the unused opcodes 10110/10111 (a NOP, DESIGN_CHANGES #24), SWAP-A / SWAP-B,
+--               and HLT (is_hlt + stop_fetch).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -19,7 +20,6 @@ architecture sim of control_unit_tb is
   signal swap_phase : std_logic := '0';
   signal ctrl       : ctrl_t := CTRL_NOP;
   signal id_ctrl    : id_ctrl_t := ID_CTRL_NOP;
-  signal sim_done : boolean := false;
 begin
 
   dut : entity work.control_unit
@@ -272,7 +272,10 @@ begin
     exp_id.uses_rs2        := '1';
     run_case(OP_STD, '0', exp_ctrl, exp_id, "STD");
 
-    -- (Unused opcodes 10110 and 10111 are intentionally don't-care and skipped.)
+    -- Unused opcodes 10110 and 10111 decode as a NOP (#24), with either swap_phase
+    run_case("10110", '0', CTRL_NOP, ID_CTRL_NOP, "unused 10110 = NOP");
+    run_case("10111", '0', CTRL_NOP, ID_CTRL_NOP, "unused 10111 = NOP");
+    run_case("10110", '1', CTRL_NOP, ID_CTRL_NOP, "unused 10110 = NOP (swap_phase 1)");
 
     -- 23. JZ (11000)
     exp_ctrl            := CTRL_NOP;
@@ -364,7 +367,6 @@ begin
     run_case(OP_ADD, '1', exp_ctrl, exp_id, "ADD with swap_phase=1");
 
     report "control_unit_tb finished: " & integer'image(checks) & " checks, " & integer'image(errors) & " errors" severity note;
-    sim_done <= true;
     wait;
   end process;
 

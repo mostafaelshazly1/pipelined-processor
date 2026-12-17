@@ -9,7 +9,7 @@ Source: updated Phase 1 report and schematic (`docs/phase2/`), plus Phase 2 ALM/
 | IF | Reads memory at PC (q is the instruction next cycle), picks the next PC (3:1 mux), injects HW-INT | `pc_unit`, `pc_control`, `int_reset_halt`, `bht`, `addr_sel`, `memory` |
 | ID | Decodes (14-bit header), reads registers, muxes `q[31:0]` into Data2 when `alu_src=1`, hazard checks, splits SWAP, sets Halt on HLT, JMP/CALL jump | `instr_sel`, `control_unit`, `register_file`, `hazard_unit` |
 | EX1 | Forwarding (suppresses `fwd_b` when `alu_src=1`), single-adder/single-shifter ALU (with IN.PORT folded in), flags, `pc_or_base` mux (`FwdA[11:0]` for LDD/STD else `pc_field`) | `forwarding_unit`, `alu`, `ccr_unit` |
-| EX2 | Resolves JZ/JN/JC, single-adder SP ± 1, memory address (muxed by `sp_op`), save/restore flags (`save_ccr = is_int_vec`), `StoreSel` mux into `EX2/MEM.Result` | `branch_unit`, `sp_unit`, `addr_calc` |
+| EX2 | Resolves JZ/JN/JC, **one** 12-bit adder for both SP ± 1 and the memory address (operands and address muxed by `sp_op`, #23), save/restore flags (`save_ccr = is_int_vec`), `StoreSel` mux into `EX2/MEM.Result` | `branch_unit`, `sp_unit`, `addr_calc` |
 | MEM | Memory read/write (has priority over fetch; suppressed during `rst = 1` for 1-cycle reset compliance) | `mem_stage`, `memory` |
 | WB | Register write (from Result or q via `MEM/WB.mtor`), OUT.PORT, LoadPC, vector read (using `MEM/WB.int_idx`) | `wb_stage` |
 
@@ -40,6 +40,7 @@ PC field = PC + 1 (the address after word 2 for a 2-word instruction), or PC for
 - **One memory port (synchronous M10K, TA requirement):** a MEM-stage access takes the port, fetch waits 1 cycle (PC holds, IF/ID Valid ← 0).
 - **2-word instructions (TA requirement for extendibility):** word 1 (`[31:18]`) waits in the 14-bit IR Hold while word 2 is fetched (1 bubble, ImmWait flip-flop).
 - **One register write port:** SWAP takes two pipeline slots.
+- **Stores into code (self-modifying code):** the design does not check for it, and nothing is replayed. A store writes memory in its MEM cycle. Words fetched **before** that cycle are already in the pipeline and run unchanged; only words fetched **after** it see the new value. In the measured sequence (`LDD`, then `STD` with its load-use stall, then k NOPs), the first 3 words after the STD's word 2 are already fetched. An overwritten header k+1 words later runs the **old** instruction for k = 0–2, and the new one for k ≥ 3. An overwritten word 2 (k+2 words later) uses the old value for k = 0–1 and the new one for k ≥ 2. Stalls change the spacing. The reference simulator and the RTL agree on all of these cases (`tools/simcheck`, cases `smc_*`). If the TA expects a write to be visible at once to instructions already fetched, a replay mechanism would be needed (open question for the TA).
 
 ## Control hazards
 
@@ -54,7 +55,7 @@ PC field = PC + 1 (the address after word 2 for a 2-word instruction), or PC for
 
 A flushed instruction must not write flags. Mispredict clears ImmWait, UseHold and SwapPhase.
 
-PC priority: **Reset > LoadPC > Mispredict > JumpAny > hold > PC+1**. JumpAny = JumpID + IsJcc · ImmWait · PredT. Both LoadPC and JumpAny select `PCSRC_Q` (`q[11:0]`).
+PC priority: **Reset > LoadPC > Mispredict > JumpAny > hold > PC+1**. JumpAny = ImmWait · (JumpID + IsJcc · PredT): a jump only counts in the ImmWait cycle, when word 2 (the target) is on `q`. `control_unit` decodes `jump_id` / `is_jcc` from the raw opcode, so they are also 1 on word 1, when `q[11:0]` is the header (always 0). Both LoadPC and JumpAny select `PCSRC_Q` (`q[11:0]`).
 
 ## Interrupts, reset, halt
 

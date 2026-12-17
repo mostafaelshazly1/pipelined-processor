@@ -2,10 +2,11 @@
 -- File        : sp_unit_tb.vhd
 -- Owner       : Youssif Ahmed (C) - Execute 1 & 2 (docs/TEAM.md)
 -- Status      : DONE
--- Description : Unit testbench for sp_unit (single 12-bit add/sub). Self-checking.
---   Covers the 1-cycle reset (4095), SPOP_DEC (sp_next = sp - 1), SPOP_INC (sp_next = sp + 1,
---   the pop address), SPOP_KEEP holding, push/push/pop/pop returning to 4095, wrap-around,
---   and a reset in the middle of a run.
+-- Description : Unit testbench for sp_unit. Self-checking. sp_unit has no adder of its own
+--   (DESIGN_CHANGES #23), so the DUT is the real pair sp_unit + addr_calc, wired as in processor.vhd.
+--   Covers the 1-cycle reset (4095), SPOP_DEC (sum = sp - 1, address = sp), SPOP_INC (sum = address
+--   = sp + 1, the pop address), SPOP_KEEP holding, push/push/pop/pop returning to 4095, LDD/STD
+--   (KEEP) between stack operations, wrap-around, and a reset in the middle of a run.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -21,7 +22,10 @@ architecture sim of sp_unit_tb is
   signal rst      : std_logic := '0';
   signal sp_op    : sel2_t := SPOP_KEEP;
   signal sp       : addr_t := (others => '0');
-  signal sp_next  : addr_t := (others => '0');
+  signal sp_sum   : addr_t := (others => '0');
+  signal base     : addr_t := std_logic_vector(to_unsigned(1234, ADDR_W));  -- junk unless KEEP
+  signal offset   : addr_t := std_logic_vector(to_unsigned(777, ADDR_W));
+  signal mem_addr : addr_t := (others => '0');
   signal sim_done : boolean := false;
 begin
 
@@ -30,9 +34,13 @@ begin
       clk     => clk,
       rst     => rst,
       sp_op   => sp_op,
-      sp      => sp,
-      sp_next => sp_next
+      sp_sum  => sp_sum,
+      sp      => sp
     );
+
+  u_addr : entity work.addr_calc
+    port map (base => base, offset => offset, sp => sp, sp_op => sp_op,
+              mem_addr => mem_addr, sp_sum => sp_sum);
 
   clk_gen : process
   begin
@@ -57,13 +65,18 @@ begin
       end if;
     end procedure;
 
-    -- drive sp_op, check sp_next before the edge and sp after it
+    -- drive sp_op, check the shared sum and the address before the edge and sp after it
     procedure step(name : string; o : sel2_t; exp_next, exp_sp : addr_t) is
     begin
       sp_op <= o;
       wait for 1 ns;
       if o /= SPOP_KEEP then
-        check(sp_next = exp_next, name & ": sp_next");
+        check(sp_sum = exp_next, name & ": sp_sum");
+        if o = SPOP_DEC then
+          check(mem_addr = sp, name & ": address = SP (push)");
+        else
+          check(mem_addr = exp_next, name & ": address = SP + 1 (pop)");
+        end if;
       end if;
       wait until rising_edge(clk);
       wait until falling_edge(clk);
@@ -90,12 +103,12 @@ begin
     step("KEEP again", SPOP_KEEP, a(0), a(4095));
 
     ---------------------------------------------------------------------------
-    -- sp_next while the op is applied (before the edge)
+    -- the shared sum while the op is applied (before the edge)
     ---------------------------------------------------------------------------
     sp_op <= SPOP_INC; wait for 1 ns;
-    check(sp_next = a(0), "INC at 4095: sp_next wraps to 0");
+    check(sp_sum = a(0), "INC at 4095: sum wraps to 0");
     sp_op <= SPOP_DEC; wait for 1 ns;
-    check(sp_next = a(4094), "DEC at 4095: sp_next = 4094");
+    check(sp_sum = a(4094), "DEC at 4095: sum = 4094");
     sp_op <= SPOP_KEEP;
 
     ---------------------------------------------------------------------------
@@ -117,6 +130,21 @@ begin
       step("pop loop", SPOP_INC, a(4095 - i), a(4095 - i));
     end loop;
     check(sp = a(4095), "10 pushes and 10 pops: back to 4095");
+
+    ---------------------------------------------------------------------------
+    -- LDD/STD (KEEP) between stack operations: the adder serves base + offset, SP holds
+    ---------------------------------------------------------------------------
+    step("push before STD", SPOP_DEC, a(4094), a(4094));
+    base <= a(100); offset <= x"FFE"; sp_op <= SPOP_KEEP; wait for 1 ns;
+    check(mem_addr = a(98), "STD 100 + (-2): address = 98");
+    wait until rising_edge(clk); wait until falling_edge(clk);
+    check(sp = a(4094), "STD: SP unchanged");
+    step("pop after STD", SPOP_INC, a(4095), a(4095));
+    base <= a(4095); offset <= a(3); sp_op <= SPOP_KEEP; wait for 1 ns;
+    check(mem_addr = a(2), "LDD 4095 + 3 wraps: address = 2");
+    wait until rising_edge(clk); wait until falling_edge(clk);
+    check(sp = a(4095), "LDD: SP unchanged");
+    base <= a(1234); offset <= a(777);
 
     ---------------------------------------------------------------------------
     -- Wrap-around at the bottom of the address space

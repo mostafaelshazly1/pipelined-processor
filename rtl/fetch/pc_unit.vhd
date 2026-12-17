@@ -1,13 +1,13 @@
 -------------------------------------------------------------------------------
 -- File        : pc_unit.vhd
 -- Owner       : Moaz Amr (A) - Fetch & memory system (docs/TEAM.md)
--- Status      : SKELETON - write the architecture
+-- Status      : DONE
 -- Description : PC register, 3-to-1 PC mux (PC+1 / q[11:0] / RedirTarget) and the +1 adder.
--- TODO        :
---   * Name the register signal "pc_r" (wave.do shows /processor_tb/dut/u_pc/pc_r).
---   * On reset PC = 0; the first real PC comes from M[0] through LoadPC (pc_control handles it).
---   * Write only when pc_write = 1.
---   * 3-to-1 mux: PCSRC_PC1 -> pc_plus1, PCSRC_Q -> q_target (Jump or LoadPC), PCSRC_REDIR -> redir_target.
+--               PC resets to 0; the first real PC comes from M[0] through LoadPC (pc_control).
+--               The register is written only when pc_write = 1 (pc_control holds it on a stall,
+--               a busy memory port, StopFetch, a vector read or halt).
+--               PCSRC_Q is shared by JumpAny (JMP/CALL, predicted-taken Jcc) and LoadPC
+--               (RET/RTI, reset/interrupt vector): both take q[11:0] (DESIGN_CHANGES #16).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -18,19 +18,40 @@ entity pc_unit is
   port (
     clk          : in  std_logic;  -- system clock (rising edge)
     rst          : in  std_logic;  -- synchronous reset, active high
-    pc_write     : in  std_logic;  -- 0 = hold PC
-    pc_src       : in  sel2_t;     -- PCSRC_PC1 / PCSRC_Q / PCSRC_REDIR
+    pc_write     : in  std_logic;  -- 0 = hold PC (from pc_control)
+    pc_src       : in  sel2_t;     -- PCSRC_PC1 / PCSRC_Q / PCSRC_REDIR (from pc_control)
     q_target     : in  addr_t;     -- q[11:0] (JMP/CALL, predicted-taken Jcc, or LoadPC)
     redir_target : in  addr_t;     -- from branch_unit (mispredict)
-    pc           : out addr_t;     -- current PC = fetch address
-    pc_plus1     : out addr_t      -- PC + 1
+    pc           : out addr_t;     -- current PC = fetch address (to addr_sel, IF/ID PC-field mux)
+    pc_plus1     : out addr_t      -- PC + 1 (to IF/ID PC-field mux)
   );
 end entity pc_unit;
 
 architecture rtl of pc_unit is
-  signal pc_r : addr_t;   -- name used by wave.do: keep it
+  signal pc_r     : addr_t;   -- name used by wave.do: keep it
+  signal pc_inc   : addr_t;
+  signal pc_next  : addr_t;
 begin
 
-  -- TODO: implement (see the TODO list at the top of this file).
+  pc_inc <= std_logic_vector(unsigned(pc_r) + 1);   -- wraps 4095 -> 0
+
+  with pc_src select
+    pc_next <= q_target     when PCSRC_Q,
+               redir_target when PCSRC_REDIR,
+               pc_inc       when others;            -- PCSRC_PC1
+
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        pc_r <= (others => '0');
+      elsif pc_write = '1' then
+        pc_r <= pc_next;
+      end if;
+    end if;
+  end process;
+
+  pc       <= pc_r;
+  pc_plus1 <= pc_inc;
 
 end architecture rtl;
