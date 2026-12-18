@@ -26,7 +26,10 @@ begin
 
   dut : entity work.control_unit
     port map (
-      clk => clk, kill => kill, issued => issued, opcode => opcode,
+      clk        => clk,
+      kill       => kill,
+      issued     => issued,
+      opcode     => opcode,
       swap_phase => swap_phase,
       ctrl       => ctrl,
       id_ctrl    => id_ctrl

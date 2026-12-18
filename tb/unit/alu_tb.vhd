@@ -17,8 +17,6 @@ end entity alu_tb;
 
 architecture sim of alu_tb is
   constant CLK_PERIOD : time := 10 ns;
-  signal clk : std_logic := '0';
-  signal shift_key : std_logic_vector(5 downto 0) := (others => '0');
   signal a       : word_t := (others => '0');
   signal b       : word_t := (others => '0');
   signal in_port : word_t := (others => '0');
@@ -29,7 +27,6 @@ begin
 
   dut : entity work.alu
     port map (
-      clk => clk, shift_key => shift_key,
       a       => a,
       b       => b,
       in_port => in_port,
@@ -65,13 +62,7 @@ begin
                    exp : word_t; z, n, c : std_logic) is
       variable exp_flags : flags_t;
     begin
-      if o = ALU_SHR then shift_key <= '1' & y(4 downto 0);
-      else shift_key <= '0' & y(4 downto 0); end if;
-      wait for 1 ns;
-      clk <= '1';
       a <= x; b <= y; op <= o;
-      wait for 1 ns;
-      clk <= '0';
       wait for CLK_PERIOD;
       exp_flags := (others => '0');
       exp_flags(FLAG_Z) := z;

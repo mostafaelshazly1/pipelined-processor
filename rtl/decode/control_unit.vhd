@@ -19,8 +19,8 @@ entity control_unit is
     swap_phase : in  std_logic; -- from hazard_unit: 1 = make SWAP-B
     ctrl       : out ctrl_t;    -- immediate Decode controls. The issued ROM feeds EX1.
     id_ctrl    : out id_ctrl_t;
-    clk, kill : in std_logic;
-    issued    : out ctrl_t
+    clk, kill  : in  std_logic;
+    issued     : out ctrl_t
   );
 end entity control_unit;
 
@@ -236,40 +236,25 @@ architecture rtl of control_unit is
     end case;
     return (pipe_ctrl,local_ctrl);
   end;
-  type table_t is array(0 to 63) of std_logic_vector(19 downto 0);
-  function init return table_t is
-    variable tab : table_t;
-    variable key : std_logic_vector(5 downto 0);
-    variable c : ctrl_t;
-  begin
-    for i in 0 to 63 loop
-      key := std_logic_vector(to_unsigned(i,6));
-      c := decode(key(4 downto 0), key(5)).pipeline;
-      tab(i) := c.ex1.alu_op & c.ex1.alu_src & c.ex1.flag_op & c.ex1.swap_b &
-                c.ex2.jcc_op & c.ex2.sp_op & c.ex2.store_sel & c.ex2.restore_ccr &
-                c.mem.mem_read & c.mem.mem_write & c.wb.reg_write & c.wb.out_en &
-                c.wb.is_ret_load & c.wb.is_int_vec;
-    end loop;
-    return tab;
-  end;
-  signal control_words : table_t := init;
-  attribute romstyle : string;
-  attribute romstyle of control_words : signal is "M10K";
-  signal address : std_logic_vector(5 downto 0);
-  signal bits : std_logic_vector(19 downto 0);
+  signal dec_c    : decoded_t;
+  signal issued_r : ctrl_t;
 begin
-  ctrl <= decode(opcode,swap_phase).pipeline;
-  id_ctrl <= decode(opcode,swap_phase).local_id;
-  address <= (others => '0') when kill = '1' else swap_phase & opcode;
-  process(clk)
+  dec_c   <= decode(opcode, swap_phase);
+  ctrl    <= dec_c.pipeline;
+  id_ctrl <= dec_c.local_id;
+
+  -- Registered EX1 control word (synchronous clear on rst/flush/bubble -> packs into LUT ALMs)
+  process (clk)
   begin
     if rising_edge(clk) then
-      bits <= control_words(to_integer(unsigned(address)));
+      if kill = '1' then
+        issued_r <= CTRL_NOP;
+      else
+        issued_r <= dec_c.pipeline;
+      end if;
     end if;
   end process;
-  issued.ex1 <= (bits(19 downto 16),bits(15),bits(14 downto 13),bits(12));
-  issued.ex2 <= (bits(11 downto 10),bits(9 downto 8),bits(7),bits(6));
-  issued.mem <= (bits(5),bits(4));
-  issued.wb <= (bits(3),bits(2),bits(1),bits(0));
+
+  issued <= issued_r;
 end architecture rtl;
 

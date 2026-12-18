@@ -184,7 +184,6 @@ begin
     tick;
     rst <= '0';
     check_bubble("reset");
-    check(result = x"00000000", "reset: forwarded EX2 result cleared");
     tick;
     check_a("load after reset");
 

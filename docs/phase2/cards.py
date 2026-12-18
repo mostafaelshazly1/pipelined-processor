@@ -11,20 +11,20 @@ people=[
 ("Mostafa Elshazly","Decode and register file","TwoOperand",[
 ("Trace the two SWAP issues","AND clears R6. R1 still holds 6. Watch SwapPhase, Destination, WriteEnable and WriteData. Decode issues two moves. The final pair is R6 = 6 and R1 = 0 before the shifts."),
 ("Explain the hazard","The second move needs the original operand. Explain why forwarding the first SWAP result from EX1/EX2 into SWAP-B would destroy that value. MOV R3,R1 must then leave R3 at zero."),
-("Defend the read ports","R0 through R7 occupy 256 resettable flip-flops with one rising-edge write port. Two combinational selectors use 22 DSPs. A ninth selection supplies same-cycle writeback data."),
+("Defend the read ports","R0 through R7 occupy 256 resettable flip-flops with zero RAM and zero DSPs. Falling-edge WB writes make new values visible in EX1 without a FWD_WB mux, while EX1 reads R0 through R7 with factored 5-LUT muxes."),
 ("Explain instruction length","LDM and IADD read a second word. Decode holds the header while memory supplies the immediate. Reset, flush or bubble select the NOP control ROM address on issue.")],
 "Run do sim/ta/TwoOperand.do live 6 21. Predict R2 = 1001F before SHL. After both left shifts the output is 001F0000."),
 ("Youssif Ahmed","Execution, flags and forwarding","TwoOperand",[
 ("Follow the arithmetic","R3 = FFFC and R4 = F322. IADD produces FFFE. Adding 6 gives F328 in R4. SUB writes CD6 to R6, then AND with zero clears it. Watch the forwarding controls."),
 ("Separate CMP from SUB","CMP R4,R5 is negative. CMP R4,R4 sets Z. Neither writes a register. In OneOperand, INC of FFFFFFFF wraps to zero with carry. SETC changes only C."),
-("Walk through the shifter","R6 goes from 6 to 60 to 3. R2 goes from 1001E to 800F0000 to 001E0000. The last SHL shifts a one out of bit 31, so C = 1. Explain the registered shift factor and product halves."),
+("Walk through the shifter","R6 goes from 6 to 60 to 3. R2 goes from 1001E to 800F0000 to 001E0000. The last SHL shifts a one out of bit 31, so C = 1. Explain the 5-stage pure-LUT bidirectional barrel shifter with PASSB in st4 and NOT in st3."),
 ("Explain the load dependency","In Memory, LDD R4,50(R0) produces 7F5. The next store needs R4 as its address base. Follow Stall, Bubble and ForwardA until the loaded value is available.")],
 "Change SHL R2,0F to SHL R2,0E. Before the final shift R2 is 40078000. Predict final OUT = 800F0000, N = 1 and C = 0."),
 ("Mahmoud Aboelelaa","Integration, assembly and Quartus","OneOperand",[
 ("Start with a fresh image","Each DO file invokes Python with --ta-hex. Bare 200 means hex 200, including the reset vector. ModelSim loads the generated .mem. Quartus uses programs/build/basic.mif separately."),
 ("Show the IN and OUT events","An unflushed EX1 IN consumes the next value. Inputs E and 10 give OUT writes 0000000F and FFFFFFEA. The script checks WB events, including repeated equal values."),
 ("Explain the stop condition","The clock period is 10 ns. Reset covers one rising edge. Six consecutive halted samples let older instructions finish. A live run skips golden comparisons. The checked run validates final state and ordered writes."),
-("Show the fitter","Open quartus/processor.qpf in Lite 16.1. Show 368 ALMs, 589 registers, 18 M10Ks and 41 DSPs. The register file uses no RAM. Pin and timing warnings remain. This is an area result.")],
+("Show the fitter","Open quartus/processor.qpf in Quartus Prime Lite. Show 503 ALMs, 604 registers, 16 M10Ks (main memory only) and 0 DSPs. The register file uses 256 FFs and zero RAM. Pin and timing warnings remain. This is an area result.")],
 "Run do sim/ta/OneOperand.do live 1 2. The outputs become 00000002 and FFFFFFF8. Rerun without arguments to restore the original inputs.")]
 out=Path('output/pdf')
 out.mkdir(parents=True,exist_ok=True)
@@ -54,6 +54,6 @@ for index,(person,role,case,topics,edit) in enumerate(people):
     body(639,edit,58)
     label(43,710,'do sim/ta/'+case+'.do live'+['',' 6 21','',' 1 2'][index],11,navy,'cobo')
     body(747,'Edit the local TestCases copy, save and rerun. Undo the edit and run the checked DO file again. All data and addresses are hexadecimal. Cycle counts are decimal.')
-    label(43,813,'ASTRA_FF_RESET     /     STATIC 368 ALMs                                    QUARTUS LITE 16.1',10,teal,'hebo')
+    label(43,813,'ASTRA_FF_RESET     /     STATIC 503 ALMs (0 DSP, 16 M10K)                      QUARTUS LITE',10,teal,'hebo')
     d.save(out/(person.replace(' ','-')+'.pdf'),deflate=True)
     d.close()

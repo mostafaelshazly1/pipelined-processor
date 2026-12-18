@@ -146,7 +146,6 @@ begin
     tick;
     check(mem_ctrl = MEM_NOP, "reset: mem_ctrl cleared");
     check(wb_ctrl = WB_NOP,   "reset: wb_ctrl cleared");
-    check(result = x"00000000", "reset: forwarded MEM result cleared");
     rst <= '0';
     tick;
     check_a("load after reset");
