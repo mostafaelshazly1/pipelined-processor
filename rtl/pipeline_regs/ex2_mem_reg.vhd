@@ -17,6 +17,7 @@ entity ex2_mem_reg is
   port (
     clk         : in  std_logic;  -- system clock (rising edge)
     rst         : in  std_logic;  -- synchronous reset, active high
+    zero_hi     : in  std_logic := '0'; -- synchronous clear for result[31:12] (StoreSel zero-ext via FF sclr)
     mem_ctrl_in : in  mem_ctrl_t; -- from EX1/EX2
     wb_ctrl_in  : in  wb_ctrl_t;
     result_in   : in  word_t;     -- ALU result, store data, or zero-ext pc_or_base (after EX2 StoreSel)
@@ -53,7 +54,12 @@ begin
   data_proc : process (clk)
   begin
     if rising_edge(clk) then
-      result   <= result_in;
+      if zero_hi = '1' then
+        result(DATA_W-1 downto ADDR_W) <= (others => '0');
+      else
+        result(DATA_W-1 downto ADDR_W) <= result_in(DATA_W-1 downto ADDR_W);
+      end if;
+      result(ADDR_W-1 downto 0) <= result_in(ADDR_W-1 downto 0);
       mem_addr <= mem_addr_in;
       rdst     <= rdst_in;
       int_idx  <= int_idx_in;
