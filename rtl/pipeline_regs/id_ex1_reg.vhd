@@ -12,6 +12,9 @@ use ieee.numeric_std.all;
 use work.cpu_pkg.all;
 
 entity id_ex1_reg is
+  generic (
+    DYN_PRED : boolean := true
+  );
   port (
     clk         : in  std_logic;  -- system clock (rising edge)
     rst         : in  std_logic;  -- synchronous reset, active high
@@ -71,6 +74,6 @@ begin
   end process data_proc;
 
   ctrl <= ctrl_r;
-  pred <= pred_r;
+  pred <= pred_r when DYN_PRED else '0';
 
 end architecture rtl;

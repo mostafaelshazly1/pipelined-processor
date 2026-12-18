@@ -53,6 +53,7 @@ architecture rtl of hazard_unit is
   signal load_use_stall : std_logic;
   signal word1          : std_logic;
   signal swap_a         : std_logic;
+  signal hold_any       : std_logic;
   signal issuing        : std_logic;
 begin
 
@@ -65,7 +66,7 @@ begin
 
   -- Load-use check (R0..R7 all writable; EX1/EX2 mem_read pre-filtered with reg_write in top).
   -- Skipped during the ImmWait (word-2) cycle and during SWAP-B.
-  check_haz <= not ((id_ctrl.has_imm and imm_wait_r) or swap_phase_r);
+  check_haz <= not (imm_wait_r or swap_phase_r);
 
   ex1_match <= '1' when (ex1_mem_read = '1') and
                         (((id_ctrl.uses_rs1 = '1') and (ex1_rdst = rs1)) or
@@ -83,7 +84,10 @@ begin
   word1 <= (not flush) and (not load_use_stall) and id_ctrl.has_imm and (not imm_wait_r);
 
   -- First half of SWAP: SWAP-A issues (bubble = 0), PC and IF/ID hold (stall = 1).
-  swap_a <= (not flush) and (not load_use_stall) and id_ctrl.is_swap and (not swap_phase_r);
+  swap_a <= (not flush) and (not load_use_stall) and (not word1) and id_ctrl.is_swap and (not swap_phase_r);
+
+  -- Shared hold trigger for IR Hold capture (hold_en) and next-cycle UseHold FF.
+  hold_any <= load_use_stall or word1 or swap_a;
 
   -- Current Decode instruction is issuing (not flushed, not stalled on load-use, not word 1).
   issuing <= (not flush) and (not load_use_stall) and (not word1);
@@ -96,32 +100,22 @@ begin
   imm_wait    <= imm_wait_r;
   swap_phase  <= swap_phase_r;
   isel        <= isel_i;
-  hold_en     <= (load_use_stall or word1 or swap_a) when isel_i = ISEL_Q else '0';
+  hold_en     <= hold_any when isel_i = ISEL_Q else '0';
 
   -- State flip-flops: fetch_valid feeds ONLY the synchronous ImmWait FF.
+  -- Since flush = '1' already forces load_use_stall, word1, and swap_a to '0',
+  -- the 3 FFs use rst directly as their shared synchronous clear without nested mux trees.
   process (clk)
   begin
     if rising_edge(clk) then
-      if rst = '1' or flush = '1' then
+      if rst = '1' then
         use_hold_r   <= '0';
         imm_wait_r   <= '0';
         swap_phase_r <= '0';
-      elsif load_use_stall = '1' then
-        use_hold_r   <= '1';
-        imm_wait_r   <= '0';
-        swap_phase_r <= '0';
-      elsif word1 = '1' then
-        use_hold_r   <= '1';
-        imm_wait_r   <= fetch_valid and (not mem_op);
-        swap_phase_r <= '0';
-      elsif swap_a = '1' then
-        use_hold_r   <= '1';
-        imm_wait_r   <= '0';
-        swap_phase_r <= '1';
       else
-        use_hold_r   <= '0';
-        imm_wait_r   <= '0';
-        swap_phase_r <= '0';
+        use_hold_r   <= hold_any;
+        imm_wait_r   <= word1 and fetch_valid and (not mem_op);
+        swap_phase_r <= swap_a;
       end if;
     end if;
   end process;
