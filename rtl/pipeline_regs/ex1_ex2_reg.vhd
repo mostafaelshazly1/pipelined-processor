@@ -4,8 +4,8 @@
 -- Status      : DONE
 -- Description : EX1/EX2 pipeline register: 71 bits (72 with Pred).
 --               ctrl 12 (ex2 6 + mem 2 + wb 4) | pc_or_base 12 | result 32 | imm12 12 | rdst 3 (+ pred).
---               rst or flush clears ONLY the control fields and pred (a bubble); the data
---               fields are never reset or flushed so Cyclone V can pack the FFs into ALMs.
+--               rst or flush clears the control fields and pred (a bubble).
+--               rst also clears the result used by the forwarding multipliers.
 --               EX1/EX2 never stalls: it loads on every clock edge.
 --               DYN_PRED = false: pred is constant '0' (the FF is removed).
 -------------------------------------------------------------------------------
@@ -66,12 +66,17 @@ begin
     end if;
   end process ctrl_proc;
 
-  -- data / address / register index: no reset, no flush
+  -- Only the forwarded result is reset.
   data_proc : process (clk)
   begin
     if rising_edge(clk) then
       pc_or_base <= pc_or_base_in;
-      result     <= result_in;
+      -- Clear every forwarding tap so a stale unknown cannot poison a packed DSP input.
+      if rst = '1' then
+        result <= (others => '0');
+      else
+        result <= result_in;
+      end if;
       imm12      <= imm12_in;
       rdst       <= rdst_in;
     end if;
@@ -83,3 +88,4 @@ begin
   pred     <= pred_r when DYN_PRED else '0';
 
 end architecture rtl;
+

@@ -17,6 +17,8 @@ end entity alu_tb;
 
 architecture sim of alu_tb is
   constant CLK_PERIOD : time := 10 ns;
+  signal clk : std_logic := '0';
+  signal shift_key : std_logic_vector(5 downto 0) := (others => '0');
   signal a       : word_t := (others => '0');
   signal b       : word_t := (others => '0');
   signal in_port : word_t := (others => '0');
@@ -27,6 +29,7 @@ begin
 
   dut : entity work.alu
     port map (
+      clk => clk, shift_key => shift_key,
       a       => a,
       b       => b,
       in_port => in_port,
@@ -39,6 +42,9 @@ begin
     variable errors : natural := 0;
     variable checks : natural := 0;
 
+    variable src : unsigned(31 downto 0);
+    variable wide : unsigned(32 downto 0);
+    variable zbit : std_logic;
     constant ZERO : word_t := x"00000000";
     constant ONES : word_t := x"FFFFFFFF";
     constant MSB  : word_t := x"80000000";
@@ -59,7 +65,13 @@ begin
                    exp : word_t; z, n, c : std_logic) is
       variable exp_flags : flags_t;
     begin
+      if o = ALU_SHR then shift_key <= '1' & y(4 downto 0);
+      else shift_key <= '0' & y(4 downto 0); end if;
+      wait for 1 ns;
+      clk <= '1';
       a <= x; b <= y; op <= o;
+      wait for 1 ns;
+      clk <= '0';
       wait for CLK_PERIOD;
       exp_flags := (others => '0');
       exp_flags(FLAG_Z) := z;
@@ -150,6 +162,25 @@ begin
     wait for CLK_PERIOD;
     check(result = ZERO, "INPORT: result follows in_port (zero)");
 
+    -- Every shifted input bit, both directions, all 32 amounts,
+    -- including zero and the largest legal shift. Check flags as well.
+    for i in 0 to 33 loop
+      if i = 32 then src := (others => '1');
+      elsif i = 33 then src := (others => '0');
+      else src := shift_left(to_unsigned(1,32),i); end if;
+      for n in 0 to 31 loop
+        wide := shift_left(resize(src,33),n);
+        if wide(31 downto 0) = 0 then zbit := '1'; else zbit := '0'; end if;
+        test("left" & integer'image(i) & "/" & integer'image(n),ALU_SHL,
+             std_logic_vector(src),std_logic_vector(to_unsigned(n,32)),
+             std_logic_vector(wide(31 downto 0)),zbit,wide(31),wide(32));
+        wide := shift_right(resize(src,33),n);
+        if wide(31 downto 0) = 0 then zbit := '1'; else zbit := '0'; end if;
+        test("right" & integer'image(i) & "/" & integer'image(n),ALU_SHR,
+             std_logic_vector(src),std_logic_vector(to_unsigned(n,32)),
+             std_logic_vector(wide(31 downto 0)),zbit,wide(31),'0');
+      end loop;
+    end loop;
     report "alu_tb finished: " & integer'image(checks) & " checks, " & integer'image(errors) & " errors" severity note;
     wait;
   end process;

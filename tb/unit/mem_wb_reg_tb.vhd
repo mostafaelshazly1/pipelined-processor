@@ -170,7 +170,7 @@ begin
     wait until falling_edge(clk);
     check(wb_ctrl = WB_NOP, "Mid-run reset: wb_ctrl cleared to WB_NOP");
     check(mtor = '0', "Mid-run reset: mtor cleared to 0");
-    check(result = x"A5A5A5A5", "Mid-run reset: un-reset result still captures result_in");
+    check(result = x"00000000", "Mid-run reset: forwarded WB result cleared");
     check(rdst = "101", "Mid-run reset: un-reset rdst still captures rdst_in");
     check(int_idx = '1', "Mid-run reset: un-reset int_idx still captures int_idx_in");
 

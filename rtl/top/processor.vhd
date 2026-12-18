@@ -56,6 +56,22 @@ entity processor is
 end entity processor;
 
 architecture rtl of processor is
+  -- Only simulation has U/X-valued inputs. Keep selected bits intact.
+  function clean_lanes(v : unsigned(15 downto 0); f : unsigned(12 downto 0)) return unsigned is
+    variable r : unsigned(15 downto 0);
+  begin
+    r := v;
+    -- synthesis translate_off
+    for i in 0 to 3 loop
+      if f(12-4*i) = '0' and is_x(std_logic_vector(v(4*i+3 downto 4*i))) then
+        r(4*i+3 downto 4*i) := (others=>'0');
+      end if;
+    end loop;
+    -- synthesis translate_on
+    return r;
+  end;
+  signal kill_issue : std_logic;
+  signal shift_key : std_logic_vector(5 downto 0);
 
   ---------------------------------------------------------------------------
   -- Memory port
@@ -271,9 +287,10 @@ begin
   id_rs1 <= id_instr_hdr(RS1_HI downto RS1_LO);
   id_rs2 <= id_instr_hdr(RS2_HI downto RS2_LO);
 
+  kill_issue <= rst or flush or hz_bubble;
   u_cu : entity work.control_unit
     port map (opcode => id_instr_hdr(OPC_HI downto OPC_LO), swap_phase => hz_swap_phase,
-              ctrl => id_ctrl_w, id_ctrl => id_dc);
+              clk => clk, kill => kill_issue, issued => idex1_ctrl, ctrl => id_ctrl_w, id_ctrl => id_dc);
 
   u_regfile : entity work.register_file
     port map (clk => clk, rst => rst, rs1 => id_rs1, rs2 => id_rs2,
@@ -319,7 +336,7 @@ begin
               data1_in => id_data1, data2_in => id_data2_imm,
               imm12_in => mem_q(ADDR_W-1 downto 0),
               rdst_in => id_rdst, rs1_in => id_rs1, rs2_in => id_rs2,
-              ctrl => idex1_ctrl, pred => idex1_pred, pc_field => idex1_pc_field,
+              ctrl => open, pred => idex1_pred, pc_field => idex1_pc_field,
               data1 => idex1_data1, data2 => idex1_data2, imm12 => idex1_imm12,
               rdst => idex1_rdst, rs1 => idex1_rs1, rs2 => idex1_rs2);
 
@@ -334,20 +351,30 @@ begin
               memwb_rdst => memwb_rdst, memwb_reg_write => memwb_wb_ctrl.reg_write,
               fwd_a => ex1_fwd_a, fwd_b => ex1_fwd_b);
 
-  with ex1_fwd_a select ex1_a <=
-    exex_result  when FWD_EXEX,
-    exmem_result when FWD_EXMEM,
-    wb_data      when FWD_WB,
-    idex1_data1  when others;
-
-  with ex1_fwd_b select ex1_b <=
-    exex_result  when FWD_EXEX,
-    exmem_result when FWD_EXMEM,
-    wb_data      when FWD_WB,
-    idex1_data2  when others;
-
+  -- Four packed nibbles per multiplier. A one-hot factor of 1, 16,
+  -- 256 or 4096 aligns exactly one input with product bits 15..12.
+  operand_mux: for i in 0 to 7 generate
+    constant l : integer := 4*i;
+    constant h : integer := l+3;
+    signal ax,bx : unsigned(15 downto 0);
+    signal af,bf : unsigned(12 downto 0);
+    signal ap,bp : unsigned(28 downto 0);
+    attribute multstyle : string;
+    attribute multstyle of ap,bp : signal is "dsp";
+  begin
+    ax <= unsigned(std_logic_vector'(idex1_data1(h downto l) & exex_result(h downto l) & exmem_result(h downto l) & wb_data(h downto l)));
+    bx <= unsigned(std_logic_vector'(idex1_data2(h downto l) & exex_result(h downto l) & exmem_result(h downto l) & wb_data(h downto l)));
+    af <= shift_left(to_unsigned(1,13),4*to_integer(unsigned(ex1_fwd_a)));
+    bf <= shift_left(to_unsigned(1,13),4*to_integer(unsigned(ex1_fwd_b)));
+    ap <= clean_lanes(ax,af) * af;
+    bp <= clean_lanes(bx,bf) * bf;
+    ex1_a(h downto l) <= std_logic_vector(ap(15 downto 12));
+    ex1_b(h downto l) <= std_logic_vector(bp(15 downto 12));
+  end generate;
+  shift_key(5) <= '1' when id_ctrl_w.ex1.alu_op = ALU_SHR else '0';
+  shift_key(4 downto 0) <= mem_q(4 downto 0);
   u_alu : entity work.alu
-    port map (a => ex1_a, b => ex1_b, in_port => in_port, op => idex1_ctrl.ex1.alu_op,
+    port map (clk => clk, shift_key => shift_key, a => ex1_a, b => ex1_b, in_port => in_port, op => idex1_ctrl.ex1.alu_op,
               result => ex1_result, flags => ex1_flags);
 
   u_ccr : entity work.ccr_unit
@@ -441,3 +468,7 @@ begin
               is_int_vec => wb_is_int_vec, int_idx => wb_int_idx);
 
 end architecture rtl;
+
+
+
+

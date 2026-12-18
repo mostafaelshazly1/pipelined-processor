@@ -4,8 +4,8 @@
 -- Status      : DONE
 -- Description : EX2/MEM pipeline register: 54 bits.
 --               ctrl 6 (mem 2 + wb 4) | result 32 | mem_addr 12 | rdst 3 | int_idx 1.
---               rst clears ONLY the control fields; the data fields (result, mem_addr,
---               rdst, int_idx) are never reset. EX2 is never flushed or stalled, so there
+--               rst clears the control fields and forwarded result. mem_addr,
+--               rdst and int_idx are never reset. EX2 is never flushed or stalled, so there
 --               is no flush input and the register loads on every clock edge.
 -------------------------------------------------------------------------------
 library ieee;
@@ -53,7 +53,12 @@ begin
   data_proc : process (clk)
   begin
     if rising_edge(clk) then
-      result   <= result_in;
+      -- Clear every forwarding tap so a stale unknown cannot poison a packed DSP input.
+      if rst = '1' then
+        result <= (others => '0');
+      else
+        result <= result_in;
+      end if;
       mem_addr <= mem_addr_in;
       rdst     <= rdst_in;
       int_idx  <= int_idx_in;
@@ -64,3 +69,4 @@ begin
   wb_ctrl  <= wb_ctrl_r;
 
 end architecture rtl;
+

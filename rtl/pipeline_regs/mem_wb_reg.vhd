@@ -3,9 +3,9 @@
 -- Owner       : Mahmoud Aboelelaa (D) - MEM/WB, integration & tools (docs/TEAM.md)
 -- Status      : DONE
 -- Description : MEM/WB register: 41 bits. Load data is NOT stored here (it is on q in WB).
---               wb_ctrl 4 · mtor 1 (from EX2/MEM.mem_read) · result 32 · rdst 3 · int_idx 1.
---               Synchronous reset clears ONLY wb_ctrl and mtor; result/rdst/int_idx are
---               un-reset for Cyclone V ALM FF packing.
+--               wb_ctrl 4 ? mtor 1 (from EX2/MEM.mem_read) ? result 32 ? rdst 3 ? int_idx 1.
+--               Synchronous reset clears wb_ctrl, mtor and the forwarded result.
+--               rdst and int_idx have no reset.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -48,8 +48,13 @@ begin
         mtor_r    <= mtor_in;
       end if;
 
-      -- Data/index FFs omit reset and clock-enable so Cyclone V packs them cleanly into ALMs.
-      result_r  <= result_in;
+      -- Index FFs omit reset and clock-enable so Cyclone V packs them cleanly into ALMs.
+      -- Clear every forwarding tap so a stale unknown cannot poison a packed DSP input.
+      if rst = '1' then
+        result_r <= (others => '0');
+      else
+        result_r <= result_in;
+      end if;
       rdst_r    <= rdst_in;
       int_idx_r <= int_idx_in;
     end if;
@@ -62,3 +67,4 @@ begin
   int_idx <= int_idx_r;
 
 end architecture rtl;
+

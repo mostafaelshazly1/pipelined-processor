@@ -3,12 +3,8 @@
 -- Owner       : Youssif Ahmed (C) - Execute 1 & 2 (docs/TEAM.md)
 -- Status      : DONE
 -- Description : ALU: 10 operations (including IN.PORT) and Z, N, C flags.
---               Area rules (Cyclone V ALMs):
---                 1. ONE 32-bit adder handles PASSA (A+0), PASSB (0+B), NOT (~A+0), INC (A+0+1), ADD (A+B), SUB (A+~B+1).
---                 2. ONE 33-bit logical left shifter ('0' & a): bit 32 is SHL carry-out (0 if shamt = 0);
---                    logical SHR = reverse(SHL(reverse(a))) (TA rule: both shifts are logical).
---                 3. ONE 4-to-1 final result mux: Adder / AND / Shifter / in_port (eliminates separate InSel mux).
--------------------------------------------------------------------------------
+--               Shift factors are registered alongside the instruction
+--               in ID/EX1. The product below is combinational in EX1.
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -16,6 +12,8 @@ use work.cpu_pkg.all;
 
 entity alu is
   port (
+    clk       : in std_logic;
+    shift_key : in std_logic_vector(5 downto 0);
     a       : in  word_t;
     b       : in  word_t;   -- FwdB output (register Rs2 or 32-bit Imm loaded in Decode)
     in_port : in  word_t;   -- IN.PORT (selected when op = ALU_INPORT)
@@ -27,15 +25,21 @@ end entity alu;
 
 architecture rtl of alu is
 
-  function rev(v : std_logic_vector) return std_logic_vector is
-    variable r : std_logic_vector(v'range);
+  -- Decode reads the one-hot factor alongside ID/EX1, using the immediate
+  -- straight from q. SHL uses 2**n and SHR uses 2**(32-n).
+  type factors_t is array (0 to 63) of unsigned(32 downto 0);
+  function init_factors return factors_t is
+    variable r : factors_t := (others => (others => '0'));
   begin
-    for i in v'range loop
-      r(v'high - (i - v'low)) := v(i);
+    for i in 0 to 31 loop
+      r(i)(i) := '1';
+      r(32+i)(32-i) := '1';
     end loop;
     return r;
-  end function;
-
+  end;
+  signal factors : factors_t := init_factors;
+  attribute romstyle : string;
+  attribute romstyle of factors : signal is "M10K";
   -- adder
   signal add_x, add_y : word_t;
   signal add_cin      : std_logic;
@@ -44,8 +48,11 @@ architecture rtl of alu is
   signal add_cout     : std_logic;
 
   -- shifter
-  signal shl_in   : word_t;
-  signal shl_out  : unsigned(32 downto 0);
+  signal factor : unsigned(32 downto 0);
+  signal product : unsigned(64 downto 0);
+  attribute multstyle : string;
+  attribute multstyle of product : signal is "dsp";
+
   signal shifter  : word_t;
   signal shl_c    : std_logic;
 
@@ -79,14 +86,17 @@ begin
   add_cout  <= add_sum34(33);
 
   ---------------------------------------------------------------------------
-  -- ONE 33-bit logical left shifter (SHR = reverse, shift left, reverse)
+  -- Lower half for SHL, upper half for logical SHR. Product bit 32 is SHL carry.
   ---------------------------------------------------------------------------
-  shl_in  <= rev(a) when op = ALU_SHR else a;
-  shl_out <= shift_left(unsigned('0' & shl_in), to_integer(unsigned(b(4 downto 0))));
-  shifter <= rev(std_logic_vector(shl_out(31 downto 0))) when op = ALU_SHR
-             else std_logic_vector(shl_out(31 downto 0));
-  shl_c   <= shl_out(32);
-
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      factor <= factors(to_integer(unsigned(shift_key)));
+    end if;
+  end process;
+  product <= unsigned(a) * factor;
+  shifter <= std_logic_vector(product(63 downto 32)) when op=ALU_SHR else std_logic_vector(product(31 downto 0));
+  shl_c <= product(32);
   and_res <= a and b;
 
   ---------------------------------------------------------------------------
@@ -121,3 +131,6 @@ begin
   flags(FLAG_C) <= c_flag;
 
 end architecture rtl;
+
+
+

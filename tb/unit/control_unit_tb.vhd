@@ -16,6 +16,8 @@ end entity control_unit_tb;
 
 architecture sim of control_unit_tb is
   constant CLK_PERIOD : time := 10 ns;
+  signal clk, kill : std_logic := '0';
+  signal issued : ctrl_t;
   signal opcode     : opcode_t := (others => '0');
   signal swap_phase : std_logic := '0';
   signal ctrl       : ctrl_t := CTRL_NOP;
@@ -24,7 +26,7 @@ begin
 
   dut : entity work.control_unit
     port map (
-      opcode     => opcode,
+      clk => clk, kill => kill, issued => issued, opcode => opcode,
       swap_phase => swap_phase,
       ctrl       => ctrl,
       id_ctrl    => id_ctrl
@@ -366,8 +368,18 @@ begin
     exp_id.uses_rs2       := '1';
     run_case(OP_ADD, '1', exp_ctrl, exp_id, "ADD with swap_phase=1");
 
+    for k in 0 to 63 loop
+      opcode <= std_logic_vector(to_unsigned(k mod 32,5));
+      if k > 31 then swap_phase <= '1'; else swap_phase <= '0'; end if;
+      kill <= '0'; wait for 1 ns; clk <= '1'; wait for 1 ns;
+      check(issued = ctrl,"control ROM entry" & integer'image(k));
+      clk <= '0'; kill <= '1'; wait for 1 ns; clk <= '1'; wait for 1 ns;
+      check(issued = CTRL_NOP,"kill ROM entry" & integer'image(k));
+      clk <= '0';
+    end loop;
     report "control_unit_tb finished: " & integer'image(checks) & " checks, " & integer'image(errors) & " errors" severity note;
     wait;
   end process;
 
 end architecture sim;
+

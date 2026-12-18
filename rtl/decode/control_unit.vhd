@@ -17,218 +17,259 @@ entity control_unit is
   port (
     opcode     : in  opcode_t;  -- instr_hdr[31:27]
     swap_phase : in  std_logic; -- from hazard_unit: 1 = make SWAP-B
-    ctrl       : out ctrl_t;    -- 20-bit control word to the bubble mux -> ID/EX1
-    id_ctrl    : out id_ctrl_t  -- Decode-only signals
+    ctrl       : out ctrl_t;    -- immediate Decode controls. The issued ROM feeds EX1.
+    id_ctrl    : out id_ctrl_t;
+    clk, kill : in std_logic;
+    issued    : out ctrl_t
   );
 end entity control_unit;
 
 architecture rtl of control_unit is
-
-begin
-
-  process (opcode, swap_phase)
+  type decoded_t is record
+    pipeline : ctrl_t;
+    local_id : id_ctrl_t;
+  end record;
+  function decode(op_code : opcode_t; phase : std_logic) return decoded_t is
+    variable pipe_ctrl : ctrl_t;
+    variable local_ctrl : id_ctrl_t;
   begin
     -- Defaults for every output (prevents inferred latches)
-    ctrl    <= CTRL_NOP;
-    id_ctrl <= ID_CTRL_NOP;
+    pipe_ctrl    := CTRL_NOP;
+    local_ctrl := ID_CTRL_NOP;
 
-    case opcode is
+    case op_code is
       when OP_NOP =>
         null;
 
       when OP_HLT =>
         -- stop_fetch blocks fetching the instruction after HLT on this cycle
         -- before the Halt FF latches on the rising edge (matches Pipeline_simulator.html).
-        id_ctrl.is_hlt     <= '1';
-        id_ctrl.stop_fetch <= '1';
+        local_ctrl.is_hlt     := '1';
+        local_ctrl.stop_fetch := '1';
 
       when OP_SETC =>
-        ctrl.ex1.flag_op <= FLAGOP_SETC;
+        pipe_ctrl.ex1.flag_op := FLAGOP_SETC;
 
       when OP_OUT =>
-        ctrl.ex1.alu_op  <= ALU_PASSA;
-        ctrl.wb.out_en   <= '1';
-        id_ctrl.uses_rs1 <= '1';
+        pipe_ctrl.ex1.alu_op  := ALU_PASSA;
+        pipe_ctrl.wb.out_en   := '1';
+        local_ctrl.uses_rs1 := '1';
 
       when OP_IN =>
-        ctrl.ex1.alu_op   <= ALU_INPORT;
-        ctrl.wb.reg_write <= '1';
+        pipe_ctrl.ex1.alu_op   := ALU_INPORT;
+        pipe_ctrl.wb.reg_write := '1';
 
       when OP_PUSH =>
-        ctrl.ex1.alu_op    <= ALU_PASSB;
-        ctrl.ex2.sp_op     <= SPOP_DEC;
-        ctrl.mem.mem_write <= '1';
-        id_ctrl.uses_rs2   <= '1';
+        pipe_ctrl.ex1.alu_op    := ALU_PASSB;
+        pipe_ctrl.ex2.sp_op     := SPOP_DEC;
+        pipe_ctrl.mem.mem_write := '1';
+        local_ctrl.uses_rs2   := '1';
 
       when OP_POP =>
-        ctrl.ex2.sp_op    <= SPOP_INC;
-        ctrl.mem.mem_read <= '1';
-        ctrl.wb.reg_write <= '1';
+        pipe_ctrl.ex2.sp_op    := SPOP_INC;
+        pipe_ctrl.mem.mem_read := '1';
+        pipe_ctrl.wb.reg_write := '1';
 
       when OP_HWINT =>
-        ctrl.ex2.sp_op     <= SPOP_DEC;
-        ctrl.ex2.store_sel <= '1';
-        ctrl.mem.mem_write <= '1';
-        ctrl.wb.is_int_vec <= '1';
-        id_ctrl.stop_fetch <= '1';
+        pipe_ctrl.ex2.sp_op     := SPOP_DEC;
+        pipe_ctrl.ex2.store_sel := '1';
+        pipe_ctrl.mem.mem_write := '1';
+        pipe_ctrl.wb.is_int_vec := '1';
+        local_ctrl.stop_fetch := '1';
 
       when OP_NOT =>
-        ctrl.ex1.alu_op   <= ALU_NOT;
-        ctrl.ex1.flag_op  <= FLAGOP_ZN;
-        ctrl.wb.reg_write <= '1';
-        id_ctrl.uses_rs1  <= '1';
+        pipe_ctrl.ex1.alu_op   := ALU_NOT;
+        pipe_ctrl.ex1.flag_op  := FLAGOP_ZN;
+        pipe_ctrl.wb.reg_write := '1';
+        local_ctrl.uses_rs1  := '1';
 
       when OP_INC =>
-        ctrl.ex1.alu_op   <= ALU_INC;
-        ctrl.ex1.flag_op  <= FLAGOP_ZNC;
-        ctrl.wb.reg_write <= '1';
-        id_ctrl.uses_rs1  <= '1';
+        pipe_ctrl.ex1.alu_op   := ALU_INC;
+        pipe_ctrl.ex1.flag_op  := FLAGOP_ZNC;
+        pipe_ctrl.wb.reg_write := '1';
+        local_ctrl.uses_rs1  := '1';
 
       when OP_MOV =>
-        ctrl.ex1.alu_op   <= ALU_PASSA;
-        ctrl.wb.reg_write <= '1';
-        id_ctrl.uses_rs1  <= '1';
+        pipe_ctrl.ex1.alu_op   := ALU_PASSA;
+        pipe_ctrl.wb.reg_write := '1';
+        local_ctrl.uses_rs1  := '1';
 
       when OP_SWAP =>
-        if swap_phase = '0' then
+        if phase = '0' then
           -- SWAP-A: MOV Rdst <- Rsrc (check both operands for load-use)
-          ctrl.ex1.alu_op   <= ALU_PASSA;
-          ctrl.wb.reg_write <= '1';
-          id_ctrl.uses_rs1  <= '1';
-          id_ctrl.uses_rs2  <= '1';
-          id_ctrl.is_swap   <= '1';
+          pipe_ctrl.ex1.alu_op   := ALU_PASSA;
+          pipe_ctrl.wb.reg_write := '1';
+          local_ctrl.uses_rs1  := '1';
+          local_ctrl.uses_rs2  := '1';
+          local_ctrl.is_swap   := '1';
         else
           -- SWAP-B: MOV Rsrc <- old Rdst (Rdst mux picks Rs1; SwapB skips EX1/EX2 fwd)
-          ctrl.ex1.alu_op   <= ALU_PASSB;
-          ctrl.ex1.alu_src  <= '0';
-          ctrl.ex1.swap_b   <= '1';
-          ctrl.wb.reg_write <= '1';
-          id_ctrl.uses_rs2  <= '1';
+          pipe_ctrl.ex1.alu_op   := ALU_PASSB;
+          pipe_ctrl.ex1.alu_src  := '0';
+          pipe_ctrl.ex1.swap_b   := '1';
+          pipe_ctrl.wb.reg_write := '1';
+          local_ctrl.uses_rs2  := '1';
         end if;
 
       when OP_ADD =>
-        ctrl.ex1.alu_op   <= ALU_ADD;
-        ctrl.ex1.flag_op  <= FLAGOP_ZNC;
-        ctrl.wb.reg_write <= '1';
-        id_ctrl.uses_rs1  <= '1';
-        id_ctrl.uses_rs2  <= '1';
+        pipe_ctrl.ex1.alu_op   := ALU_ADD;
+        pipe_ctrl.ex1.flag_op  := FLAGOP_ZNC;
+        pipe_ctrl.wb.reg_write := '1';
+        local_ctrl.uses_rs1  := '1';
+        local_ctrl.uses_rs2  := '1';
 
       when OP_SUB =>
-        ctrl.ex1.alu_op   <= ALU_SUB;
-        ctrl.ex1.flag_op  <= FLAGOP_ZNC;
-        ctrl.wb.reg_write <= '1';
-        id_ctrl.uses_rs1  <= '1';
-        id_ctrl.uses_rs2  <= '1';
+        pipe_ctrl.ex1.alu_op   := ALU_SUB;
+        pipe_ctrl.ex1.flag_op  := FLAGOP_ZNC;
+        pipe_ctrl.wb.reg_write := '1';
+        local_ctrl.uses_rs1  := '1';
+        local_ctrl.uses_rs2  := '1';
 
       when OP_AND =>
-        ctrl.ex1.alu_op   <= ALU_AND;
-        ctrl.ex1.flag_op  <= FLAGOP_ZN;
-        ctrl.wb.reg_write <= '1';
-        id_ctrl.uses_rs1  <= '1';
-        id_ctrl.uses_rs2  <= '1';
+        pipe_ctrl.ex1.alu_op   := ALU_AND;
+        pipe_ctrl.ex1.flag_op  := FLAGOP_ZN;
+        pipe_ctrl.wb.reg_write := '1';
+        local_ctrl.uses_rs1  := '1';
+        local_ctrl.uses_rs2  := '1';
 
       when OP_CMP =>
-        ctrl.ex1.alu_op  <= ALU_SUB;
-        ctrl.ex1.flag_op <= FLAGOP_ZNC;
-        id_ctrl.uses_rs1 <= '1';
-        id_ctrl.uses_rs2 <= '1';
+        pipe_ctrl.ex1.alu_op  := ALU_SUB;
+        pipe_ctrl.ex1.flag_op := FLAGOP_ZNC;
+        local_ctrl.uses_rs1 := '1';
+        local_ctrl.uses_rs2 := '1';
 
       when OP_IADD =>
-        ctrl.ex1.alu_op   <= ALU_ADD;
-        ctrl.ex1.alu_src  <= '1';
-        ctrl.ex1.flag_op  <= FLAGOP_ZNC;
-        ctrl.wb.reg_write <= '1';
-        id_ctrl.has_imm   <= '1';
-        id_ctrl.uses_rs1  <= '1';
+        pipe_ctrl.ex1.alu_op   := ALU_ADD;
+        pipe_ctrl.ex1.alu_src  := '1';
+        pipe_ctrl.ex1.flag_op  := FLAGOP_ZNC;
+        pipe_ctrl.wb.reg_write := '1';
+        local_ctrl.has_imm   := '1';
+        local_ctrl.uses_rs1  := '1';
 
       when OP_SHL =>
-        ctrl.ex1.alu_op   <= ALU_SHL;
-        ctrl.ex1.alu_src  <= '1';
-        ctrl.ex1.flag_op  <= FLAGOP_ZNC;
-        ctrl.wb.reg_write <= '1';
-        id_ctrl.has_imm   <= '1';
-        id_ctrl.uses_rs1  <= '1';
+        pipe_ctrl.ex1.alu_op   := ALU_SHL;
+        pipe_ctrl.ex1.alu_src  := '1';
+        pipe_ctrl.ex1.flag_op  := FLAGOP_ZNC;
+        pipe_ctrl.wb.reg_write := '1';
+        local_ctrl.has_imm   := '1';
+        local_ctrl.uses_rs1  := '1';
 
       when OP_SHR =>
-        ctrl.ex1.alu_op   <= ALU_SHR;
-        ctrl.ex1.alu_src  <= '1';
-        ctrl.ex1.flag_op  <= FLAGOP_ZN;
-        ctrl.wb.reg_write <= '1';
-        id_ctrl.has_imm   <= '1';
-        id_ctrl.uses_rs1  <= '1';
+        pipe_ctrl.ex1.alu_op   := ALU_SHR;
+        pipe_ctrl.ex1.alu_src  := '1';
+        pipe_ctrl.ex1.flag_op  := FLAGOP_ZN;
+        pipe_ctrl.wb.reg_write := '1';
+        local_ctrl.has_imm   := '1';
+        local_ctrl.uses_rs1  := '1';
 
       when OP_LDM =>
-        ctrl.ex1.alu_op   <= ALU_PASSB;
-        ctrl.ex1.alu_src  <= '1';
-        ctrl.wb.reg_write <= '1';
-        id_ctrl.has_imm   <= '1';
+        pipe_ctrl.ex1.alu_op   := ALU_PASSB;
+        pipe_ctrl.ex1.alu_src  := '1';
+        pipe_ctrl.wb.reg_write := '1';
+        local_ctrl.has_imm   := '1';
 
       when OP_LDD =>
-        ctrl.mem.mem_read <= '1';
-        ctrl.wb.reg_write <= '1';
-        id_ctrl.has_imm   <= '1';
-        id_ctrl.uses_rs1  <= '1';
+        pipe_ctrl.mem.mem_read := '1';
+        pipe_ctrl.wb.reg_write := '1';
+        local_ctrl.has_imm   := '1';
+        local_ctrl.uses_rs1  := '1';
 
       when OP_STD =>
-        ctrl.ex1.alu_op    <= ALU_PASSB;
-        ctrl.mem.mem_write <= '1';
-        id_ctrl.has_imm    <= '1';
-        id_ctrl.uses_rs1   <= '1';
-        id_ctrl.uses_rs2   <= '1';
+        pipe_ctrl.ex1.alu_op    := ALU_PASSB;
+        pipe_ctrl.mem.mem_write := '1';
+        local_ctrl.has_imm    := '1';
+        local_ctrl.uses_rs1   := '1';
+        local_ctrl.uses_rs2   := '1';
 
       when OP_JZ =>
-        ctrl.ex2.jcc_op <= JCC_Z;
-        id_ctrl.has_imm <= '1';
-        id_ctrl.is_jcc  <= '1';
+        pipe_ctrl.ex2.jcc_op := JCC_Z;
+        local_ctrl.has_imm := '1';
+        local_ctrl.is_jcc  := '1';
 
       when OP_JN =>
-        ctrl.ex2.jcc_op <= JCC_N;
-        id_ctrl.has_imm <= '1';
-        id_ctrl.is_jcc  <= '1';
+        pipe_ctrl.ex2.jcc_op := JCC_N;
+        local_ctrl.has_imm := '1';
+        local_ctrl.is_jcc  := '1';
 
       when OP_JC =>
-        ctrl.ex2.jcc_op <= JCC_C;
-        id_ctrl.has_imm <= '1';
-        id_ctrl.is_jcc  <= '1';
+        pipe_ctrl.ex2.jcc_op := JCC_C;
+        local_ctrl.has_imm := '1';
+        local_ctrl.is_jcc  := '1';
 
       when OP_JMP =>
-        id_ctrl.has_imm <= '1';
-        id_ctrl.jump_id <= '1';
+        local_ctrl.has_imm := '1';
+        local_ctrl.jump_id := '1';
 
       when OP_CALL =>
-        ctrl.ex2.sp_op     <= SPOP_DEC;
-        ctrl.ex2.store_sel <= '1';
-        ctrl.mem.mem_write <= '1';
-        id_ctrl.has_imm    <= '1';
-        id_ctrl.jump_id    <= '1';
+        pipe_ctrl.ex2.sp_op     := SPOP_DEC;
+        pipe_ctrl.ex2.store_sel := '1';
+        pipe_ctrl.mem.mem_write := '1';
+        local_ctrl.has_imm    := '1';
+        local_ctrl.jump_id    := '1';
 
       when OP_INT =>
-        ctrl.ex1.alu_op    <= ALU_PASSB;
-        ctrl.ex1.alu_src   <= '1';
-        ctrl.ex2.sp_op     <= SPOP_DEC;
-        ctrl.ex2.store_sel <= '1';
-        ctrl.mem.mem_write <= '1';
-        ctrl.wb.is_int_vec <= '1';
-        id_ctrl.has_imm    <= '1';
-        id_ctrl.stop_fetch <= '1';
+        pipe_ctrl.ex1.alu_op    := ALU_PASSB;
+        pipe_ctrl.ex1.alu_src   := '1';
+        pipe_ctrl.ex2.sp_op     := SPOP_DEC;
+        pipe_ctrl.ex2.store_sel := '1';
+        pipe_ctrl.mem.mem_write := '1';
+        pipe_ctrl.wb.is_int_vec := '1';
+        local_ctrl.has_imm    := '1';
+        local_ctrl.stop_fetch := '1';
 
       when OP_RET =>
-        ctrl.ex2.sp_op      <= SPOP_INC;
-        ctrl.mem.mem_read   <= '1';
-        ctrl.wb.is_ret_load <= '1';
-        id_ctrl.stop_fetch  <= '1';
+        pipe_ctrl.ex2.sp_op      := SPOP_INC;
+        pipe_ctrl.mem.mem_read   := '1';
+        pipe_ctrl.wb.is_ret_load := '1';
+        local_ctrl.stop_fetch  := '1';
 
       when OP_RTI =>
-        ctrl.ex2.sp_op       <= SPOP_INC;
-        ctrl.ex2.restore_ccr <= '1';
-        ctrl.mem.mem_read    <= '1';
-        ctrl.wb.is_ret_load  <= '1';
-        id_ctrl.stop_fetch   <= '1';
+        pipe_ctrl.ex2.sp_op       := SPOP_INC;
+        pipe_ctrl.ex2.restore_ccr := '1';
+        pipe_ctrl.mem.mem_read    := '1';
+        pipe_ctrl.wb.is_ret_load  := '1';
+        local_ctrl.stop_fetch   := '1';
 
       when others =>   -- includes the unused opcodes 10110 and 10111: a NOP (#24)
-        ctrl    <= CTRL_NOP;
-        id_ctrl <= ID_CTRL_NOP;
+        pipe_ctrl    := CTRL_NOP;
+        local_ctrl := ID_CTRL_NOP;
     end case;
+    return (pipe_ctrl,local_ctrl);
+  end;
+  type table_t is array(0 to 63) of std_logic_vector(19 downto 0);
+  function init return table_t is
+    variable tab : table_t;
+    variable key : std_logic_vector(5 downto 0);
+    variable c : ctrl_t;
+  begin
+    for i in 0 to 63 loop
+      key := std_logic_vector(to_unsigned(i,6));
+      c := decode(key(4 downto 0), key(5)).pipeline;
+      tab(i) := c.ex1.alu_op & c.ex1.alu_src & c.ex1.flag_op & c.ex1.swap_b &
+                c.ex2.jcc_op & c.ex2.sp_op & c.ex2.store_sel & c.ex2.restore_ccr &
+                c.mem.mem_read & c.mem.mem_write & c.wb.reg_write & c.wb.out_en &
+                c.wb.is_ret_load & c.wb.is_int_vec;
+    end loop;
+    return tab;
+  end;
+  signal control_words : table_t := init;
+  attribute romstyle : string;
+  attribute romstyle of control_words : signal is "M10K";
+  signal address : std_logic_vector(5 downto 0);
+  signal bits : std_logic_vector(19 downto 0);
+begin
+  ctrl <= decode(opcode,swap_phase).pipeline;
+  id_ctrl <= decode(opcode,swap_phase).local_id;
+  address <= (others => '0') when kill = '1' else swap_phase & opcode;
+  process(clk)
+  begin
+    if rising_edge(clk) then
+      bits <= control_words(to_integer(unsigned(address)));
+    end if;
   end process;
-
+  issued.ex1 <= (bits(19 downto 16),bits(15),bits(14 downto 13),bits(12));
+  issued.ex2 <= (bits(11 downto 10),bits(9 downto 8),bits(7),bits(6));
+  issued.mem <= (bits(5),bits(4));
+  issued.wb <= (bits(3),bits(2),bits(1),bits(0));
 end architecture rtl;
+
