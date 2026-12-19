@@ -4,8 +4,7 @@
 -- Status      : DONE
 -- Description : Unit testbench for ex2_mem_reg (54 bits). Self-checking.
 --   Covers load (including int_idx), the register holding its value until the clock edge,
---   and reset clearing mem_ctrl and wb_ctrl. The data fields are not reset in the design,
---   so they are only checked when loaded. There is no flush: EX2 is never flushed.
+--   and reset clearing mem_ctrl, wb_ctrl and the forwarded result.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

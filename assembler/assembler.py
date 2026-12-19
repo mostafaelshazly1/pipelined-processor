@@ -97,10 +97,12 @@ def encode_word1(opcode, rdst=0, rs1=0, rs2=0):
     )
 
 
-def parse_number(token, labels):
+def parse_number(token, labels, ta_hex=False):
     """Decimal, -decimal, 0x hex, or a label name (case-insensitive)."""
     t = str(token).strip()
     if re.fullmatch(r'-?0[xX][0-9a-fA-F]+', t):
+        return int(t, 16)
+    if ta_hex and re.fullmatch(r'-?[0-9A-Fa-f]+', t) and t.lower() not in labels:
         return int(t, 16)
     if re.fullmatch(r'-?\d+', t):
         return int(t, 10)
@@ -142,7 +144,7 @@ def extend16(value, kind):
     raise AsmError(f'unknown immediate kind "{kind}"')
 
 
-def first_pass(lines):
+def first_pass(lines, ta_hex=False):
     """Return (labels, items): label -> address, and the list of (address, line_no, text) to encode.
     Handles comments, labels, .org, and counts 2 words for instructions with FORMATS[...]['imm']."""
     labels = {}
@@ -166,6 +168,8 @@ def first_pass(lines):
             addr = None
             if re.fullmatch(r'0[xX][0-9a-fA-F]+', arg):
                 addr = int(arg, 16)
+            elif ta_hex and re.fullmatch(r'[0-9a-fA-F]+', arg):
+                addr = int(arg, 16)
             elif re.fullmatch(r'\d+', arg):
                 addr = int(arg, 10)
             if addr is not None and 0 <= addr < MEM_SIZE:
@@ -173,6 +177,8 @@ def first_pass(lines):
                 continue
             items.append((pc, line_no, line))
             continue
+        if ta_hex and re.fullmatch(r'-?(?:0[xX])?[0-9a-fA-F]+', line) and line.upper() not in FORMATS:
+            line = '.word ' + line
         m_op = re.match(r'^(\.?\w+)', line)
         op = m_op.group(1).upper() if m_op else ''
         items.append((pc, line_no, line))
@@ -183,7 +189,7 @@ def first_pass(lines):
     return labels, items
 
 
-def second_pass(items, labels):
+def second_pass(items, labels, ta_hex=False):
     """Return (mem, errors): mem is a list of MEM_SIZE ints."""
     mem = [0] * MEM_SIZE
     errors = []
@@ -206,7 +212,7 @@ def second_pass(items, labels):
                     raise AsmError(f'.word takes 1 operand, got {len(operands)}')
                 if not (0 <= addr < MEM_SIZE):
                     raise AsmError(f'address {addr} is outside 0..{MEM_SIZE - 1}')
-                val = parse_number(operands[0], labels)
+                val = parse_number(operands[0], labels, ta_hex)
                 if val < -(1 << 31) or val > 0xFFFFFFFF:
                     raise AsmError(f'{val} does not fit in 32 bits')
                 mem[addr] = val & 0xFFFFFFFF
@@ -226,12 +232,12 @@ def second_pass(items, labels):
             imm_val = None
             for spec, tok in zip(expected_ops, operands):
                 if spec == 'Imm':
-                    imm_val = parse_number(tok, labels)
+                    imm_val = parse_number(tok, labels, ta_hex)
                 elif spec == 'Off(Rb)':
                     m_mem = re.fullmatch(r'(.+?)\s*\(\s*([^)]+?)\s*\)', tok)
                     if not m_mem:
                         raise AsmError(f'expected offset(Rn), got "{tok}"')
-                    imm_val = parse_number(m_mem.group(1), labels)
+                    imm_val = parse_number(m_mem.group(1), labels, ta_hex)
                     regs['Rb'] = parse_register(m_mem.group(2))
                 else:
                     regs[spec] = parse_register(tok)
@@ -258,10 +264,10 @@ def second_pass(items, labels):
     return mem, errors
 
 
-def assemble(text):
+def assemble(text, ta_hex=False):
     """Source text -> (mem, errors). Used by the tests."""
-    labels, items = first_pass(text.splitlines())
-    return second_pass(items, labels)
+    labels, items = first_pass(text.splitlines(), ta_hex)
+    return second_pass(items, labels, ta_hex)
 
 
 def write_mem(mem, path):
@@ -297,10 +303,11 @@ def write_mif(mem, path):
 def main():
     ap = argparse.ArgumentParser(description='Assemble a program for the pipelined processor.')
     ap.add_argument('source')
+    ap.add_argument('--ta-hex', action='store_true', help='Bare hex literals, origins and standalone data words')
     ap.add_argument('-o', '--out-dir', default=os.path.join(os.path.dirname(__file__), '..', 'programs', 'build'))
     args = ap.parse_args()
-    with open(args.source, encoding='utf-8') as f:
-        mem, errors = assemble(f.read())
+    with open(args.source, encoding='utf-8-sig') as f:
+        mem, errors = assemble(f.read(), ta_hex=args.ta_hex)
     if errors:
         for e in errors:
             print('error:', e, file=sys.stderr)

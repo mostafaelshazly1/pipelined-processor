@@ -37,32 +37,39 @@ end entity ccr_unit;
 
 architecture rtl of ccr_unit is
   signal ccr_r    : flags_t;   -- name used by wave.do: keep it
-  signal saved_r  : flags_t;   -- un-reset (always written by INT/HW-INT before RTI reads it)
-  signal zn_we    : std_logic;
-  signal c_we     : std_logic;
+  signal saved_r  : flags_t;
+  signal wr_zn    : std_logic;
+  signal wr_c     : std_logic;
   signal c_val    : std_logic;
   signal ccr_next : flags_t;
+  attribute keep : boolean;
+  attribute keep of wr_zn : signal is true;
+  attribute keep of wr_c  : signal is true;
+  attribute keep of c_val : signal is true;
 begin
 
-  -- Factor common write controls so each flag bit fits in ONE 6-LUT on Cyclone V:
-  --   clr_flag(i), {zn_we/c_we}, {alu_flags(i)/c_val}, restore_ccr, saved_r(i), ccr_r(i) = 6 inputs.
-  -- Preserves exact priority: clr_flag > EX1 write (when flush = '0') > restore > hold.
-  zn_we <= (not flush) and (flag_op(1) xor flag_op(0));  -- FLAGOP_ZN (01) or FLAGOP_ZNC (10)
-  c_we  <= (not flush) and flag_op(1);                   -- FLAGOP_ZNC (10) or FLAGOP_SETC (11)
-  c_val <= flag_op(0) or alu_flags(FLAG_C);              -- '1' for SETC (11), alu_flags(C) for ZNC (10)
+  -- Pre-factored enables so each flag's next-state packs into a single 6-LUT:
+  --   FLAGOP_NONE="00" -> wr_zn=0, wr_c=0
+  --   FLAGOP_ZN  ="01" -> wr_zn=1, wr_c=0
+  --   FLAGOP_ZNC ="10" -> wr_zn=1, wr_c=1, c_val=alu_flags(C)
+  --   FLAGOP_SETC="11" -> wr_zn=0, wr_c=1, c_val='1'
+  wr_zn <= (not flush) and (flag_op(1) xor flag_op(0));
+  wr_c  <= (not flush) and flag_op(1);
+  c_val <= '1' when flag_op(0) = '1' else alu_flags(FLAG_C);
 
+  -- Write priority: clr_flag > EX1 flag write > restore_ccr > hold
   ccr_next(FLAG_Z) <= '0'               when clr_flag(FLAG_Z) = '1' else
-                      alu_flags(FLAG_Z) when zn_we = '1'            else
+                      alu_flags(FLAG_Z) when wr_zn = '1'            else
                       saved_r(FLAG_Z)   when restore_ccr = '1'      else
                       ccr_r(FLAG_Z);
 
   ccr_next(FLAG_N) <= '0'               when clr_flag(FLAG_N) = '1' else
-                      alu_flags(FLAG_N) when zn_we = '1'            else
+                      alu_flags(FLAG_N) when wr_zn = '1'            else
                       saved_r(FLAG_N)   when restore_ccr = '1'      else
                       ccr_r(FLAG_N);
 
   ccr_next(FLAG_C) <= '0'               when clr_flag(FLAG_C) = '1' else
-                      c_val             when c_we = '1'             else
+                      c_val             when wr_c = '1'             else
                       saved_r(FLAG_C)   when restore_ccr = '1'      else
                       ccr_r(FLAG_C);
 
@@ -70,12 +77,13 @@ begin
   begin
     if rising_edge(clk) then
       if rst = '1' then
-        ccr_r <= (others => '0');
+        ccr_r   <= (others => '0');
+        saved_r <= (others => '0');
       else
         ccr_r <= ccr_next;
-      end if;
-      if save_ccr = '1' then
-        saved_r <= ccr_r;   -- flags before this cycle's EX1 write
+        if save_ccr = '1' then
+          saved_r <= ccr_r;   -- flags before this cycle's EX1 write
+        end if;
       end if;
     end if;
   end process reg_proc;

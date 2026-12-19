@@ -1,5 +1,7 @@
 # 6-Stage Pipelined Von Neumann Processor (VHDL)
 
+> **368-ALM build** | [TA demo and live edits](TA_DEMO.md) | Run `do sim/ta/run_all.do` in ModelSim from the project root. Open `quartus/processor.qpf` in Quartus Lite 16.1 for the static build.
+
 CMPS 301 Computer Architecture, Fall 2026 · Cairo University · **Team 12**
 
 A 32-bit RISC-like processor with a 6-stage pipeline (IF, ID, EX1, EX2, MEM, WB) and **one memory for both program and data** (4K × 32, M10K, synchronous read).

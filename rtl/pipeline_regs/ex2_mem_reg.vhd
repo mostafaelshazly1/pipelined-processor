@@ -4,8 +4,8 @@
 -- Status      : DONE
 -- Description : EX2/MEM pipeline register: 54 bits.
 --               ctrl 6 (mem 2 + wb 4) | result 32 | mem_addr 12 | rdst 3 | int_idx 1.
---               rst clears ONLY the control fields; the data fields (result, mem_addr,
---               rdst, int_idx) are never reset. EX2 is never flushed or stalled, so there
+--               rst clears the control fields. result, mem_addr, rdst and int_idx
+--               are never reset. EX2 is never flushed or stalled, so there
 --               is no flush input and the register loads on every clock edge.
 -------------------------------------------------------------------------------
 library ieee;
@@ -17,7 +17,6 @@ entity ex2_mem_reg is
   port (
     clk         : in  std_logic;  -- system clock (rising edge)
     rst         : in  std_logic;  -- synchronous reset, active high
-    zero_hi     : in  std_logic := '0'; -- synchronous clear for result[31:12] (StoreSel zero-ext via FF sclr)
     mem_ctrl_in : in  mem_ctrl_t; -- from EX1/EX2
     wb_ctrl_in  : in  wb_ctrl_t;
     result_in   : in  word_t;     -- ALU result, store data, or zero-ext pc_or_base (after EX2 StoreSel)
@@ -54,12 +53,7 @@ begin
   data_proc : process (clk)
   begin
     if rising_edge(clk) then
-      if zero_hi = '1' then
-        result(DATA_W-1 downto ADDR_W) <= (others => '0');
-      else
-        result(DATA_W-1 downto ADDR_W) <= result_in(DATA_W-1 downto ADDR_W);
-      end if;
-      result(ADDR_W-1 downto 0) <= result_in(ADDR_W-1 downto 0);
+      result   <= result_in;
       mem_addr <= mem_addr_in;
       rdst     <= rdst_in;
       int_idx  <= int_idx_in;
@@ -70,3 +64,4 @@ begin
   wb_ctrl  <= wb_ctrl_r;
 
 end architecture rtl;
+

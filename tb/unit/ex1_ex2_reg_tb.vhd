@@ -5,7 +5,7 @@
 -- Description : Unit testbench for ex1_ex2_reg (71/72 bits). Self-checking.
 --   Covers load, the register holding its value until the clock edge, flush and reset
 --   clearing the control fields and pred (a bubble), and loading again afterwards.
---   The data fields are not reset or flushed in the design, so they are only checked when loaded.
+--   Also verify synchronous reset of the forwarded result.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

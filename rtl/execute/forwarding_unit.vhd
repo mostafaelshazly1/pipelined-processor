@@ -32,20 +32,41 @@ entity forwarding_unit is
 end entity forwarding_unit;
 
 architecture rtl of forwarding_unit is
-  signal exex_ok : std_logic;   -- EX1/EX2 may be forwarded from (writes a register, not SWAP-B)
+  signal exex_ok  : std_logic;
+  signal eq1_a    : std_logic;
+  signal eq2_a    : std_logic;
+  signal eq3_a    : std_logic;
+  signal eq1_b    : std_logic;
+  signal eq2_b    : std_logic;
+  signal eq3_b    : std_logic;
+  attribute keep : boolean;
+  attribute keep of eq1_a : signal is true;
+  attribute keep of eq2_a : signal is true;
+  attribute keep of eq3_a : signal is true;
+  attribute keep of eq1_b : signal is true;
+  attribute keep of eq2_b : signal is true;
+  attribute keep of eq3_b : signal is true;
 begin
 
   exex_ok <= exex_reg_write and not swap_b;
 
-  fwd_a <= FWD_EXEX  when exex_ok = '1'         and exex_rdst  = rs1 else
-           FWD_EXMEM when exmem_reg_write = '1' and exmem_rdst = rs1 else
-           FWD_WB    when memwb_reg_write = '1' and memwb_rdst = rs1 else
+  eq1_a <= '1' when exex_rdst  = rs1 else '0';
+  eq2_a <= '1' when exmem_rdst = rs1 else '0';
+  eq3_a <= '1' when memwb_rdst = rs1 else '0';
+
+  eq1_b <= '1' when exex_rdst  = rs2 else '0';
+  eq2_b <= '1' when exmem_rdst = rs2 else '0';
+  eq3_b <= '1' when memwb_rdst = rs2 else '0';
+
+  fwd_a <= FWD_EXEX  when exex_ok = '1'         and eq1_a = '1' else
+           FWD_EXMEM when exmem_reg_write = '1' and eq2_a = '1' else
+           FWD_WB    when memwb_reg_write = '1' and eq3_a = '1' else
            FWD_RF;
 
-  fwd_b <= FWD_RF    when alu_src = '1'                                else
-           FWD_EXEX  when exex_ok = '1'         and exex_rdst  = rs2 else
-           FWD_EXMEM when exmem_reg_write = '1' and exmem_rdst = rs2 else
-           FWD_WB    when memwb_reg_write = '1' and memwb_rdst = rs2 else
+  fwd_b <= FWD_RF    when alu_src = '1'                       else
+           FWD_EXEX  when exex_ok = '1'         and eq1_b = '1' else
+           FWD_EXMEM when exmem_reg_write = '1' and eq2_b = '1' else
+           FWD_WB    when memwb_reg_write = '1' and eq3_b = '1' else
            FWD_RF;
 
 end architecture rtl;

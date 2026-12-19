@@ -10,16 +10,14 @@
 --                 - PC-field mux (PC+1, or PC when IntInj)
 --                 - bubble mux (ctrl or CTRL_NOP)
 --                 - Rdst mux (Rdst, or Rs1 for SWAP-B)
---                 - Decode Data2 / Imm mux (q[31:0] when ctrl.ex1.alu_src = '1', else RF data2)
---                 - EX1 forwarding muxes A/B (AluSrc and InSel muxes are eliminated: folded into ID & ALU)
---                 - EX1 pc_or_base mux: FwdA[11:0] when (mem_read or mem_write) and sp_op = SPOP_KEEP (LDD/STD),
---                   else ID/EX1.pc_field
---                 - EX2 StoreSel mux -> EX2/MEM.result_in: zero-extended pc_or_base when store_sel = '1',
---                   else EX1/EX2.result (only low 12 bits muxed; upper 20 bits zeroed when store_sel = '1')
+--                 - Decode-stage register file (u_regfile: 256 FFs, 0 RAM, 0 DSP, falling-edge WB write) -> ID/EX1.data1/data2
+--                 - EX1 StoreSel folded into ALU final mux (zext(pc_field) when store_sel = '1')
+--                 - EX1 pc_or_base mux: FwdA[11:0] in static build (and LDD/STD); pc_field for dynamic Jcc
+--                 - Memory-only M10K (u_memory 4K x 32 = 16 M10Ks; zero auxiliary RAM/ROM/DSP)
 --                 - Direct control taps (no stored duplicate bits):
 --                     u_ccr.save_ccr     <= exex_wb_ctrl.is_int_vec
 --                     u_memwb.mtor_in    <= exmem_mem_ctrl.mem_read
---                     u_ex2mem.int_idx_in <= exex_result(0)
+--                     u_ex2mem.int_idx_in <= exex_imm12(0)
 --                 - Hazard-unit load flags: MemRead AND RegWrite (RET/RTI are not loads)
 --                 - StopFetch in flight: IsRetLoad or IsIntVec of ID/EX1 .. MEM/WB
 --                 - Halt set: IsHLT of the HLT that issues (not flushed, not stalled)
@@ -56,6 +54,7 @@ entity processor is
 end entity processor;
 
 architecture rtl of processor is
+  signal kill_issue : std_logic;
 
   ---------------------------------------------------------------------------
   -- Memory port
@@ -97,12 +96,11 @@ architecture rtl of processor is
   signal id_rs1         : reg_t;
   signal id_rs2         : reg_t;
   signal id_rdst        : reg_t;     -- after the Rdst mux
-  signal id_ctrl_w      : ctrl_t;    -- from control_unit
-  signal id_flush_bub   : std_logic; -- flush or bubble (clears ID/EX1.ctrl via hardware sclr)
+  signal id_ctrl_c      : ctrl_t;    -- immediate Decode control word (for id_ctrl_c.ex1.alu_src)
   signal id_dc          : id_ctrl_t; -- Decode-only signals
-  signal id_data1       : word_t;
-  signal id_data2       : word_t;    -- RF data 2
-  signal id_data2_imm   : word_t;    -- after the Data2 / Imm mux
+  signal id_rf_data1    : word_t;
+  signal id_rf_data2    : word_t;
+  signal id_data2_in    : word_t;    -- mem_q when alu_src=1 else RF Data2
   signal id_pred        : std_logic;
   signal id_hlt_set     : std_logic;
   signal hz_stall       : std_logic;
@@ -124,8 +122,8 @@ architecture rtl of processor is
   signal idex1_pred     : std_logic;
   signal idex1_pc_field : addr_t;
   signal idex1_data1    : word_t;
-  signal idex1_data2    : word_t;
-  signal idex1_imm12    : addr_t;
+  signal idex1_data2    : word_t;    -- RF Data2, or full 32-bit Imm (mem_q) when alu_src = 1
+  signal idex1_imm12    : addr_t;    -- q[11:0] for LDD/STD offset and Jcc target
   signal idex1_rdst     : reg_t;
   signal idex1_rs1      : reg_t;
   signal idex1_rs2      : reg_t;
@@ -135,7 +133,6 @@ architecture rtl of processor is
   signal ex1_b          : word_t;
   signal ex1_result     : word_t;
   signal ex1_flags      : flags_t;
-  signal ex1_use_pc     : std_logic;
   signal ex1_pc_or_base : addr_t;
 
   ---------------------------------------------------------------------------
@@ -159,7 +156,6 @@ architecture rtl of processor is
   signal ex2_sp          : addr_t;
   signal ex2_sp_sum      : addr_t;   -- shared EX2 adder -> SP register (#23)
   signal ex2_mem_addr    : addr_t;
-  signal ex2_store_val   : word_t;      -- after the StoreSel mux
 
   ---------------------------------------------------------------------------
   -- EX2/MEM and MEM
@@ -191,6 +187,15 @@ architecture rtl of processor is
   signal wb_int_idx     : std_logic;
 
   signal flush : std_logic;   -- Mispredict
+
+  -- Preserve mux select boundaries on 12-bit and 32-bit datapaths
+  attribute keep : boolean;
+  attribute keep of if_pc_src   : signal is true;
+  attribute keep of if_int_inj  : signal is true;
+  attribute keep of mem_op      : signal is true;
+  attribute keep of if_vec_read : signal is true;
+  attribute keep of ex1_fwd_a   : signal is true;
+  attribute keep of ex1_fwd_b   : signal is true;
 
 begin
 
@@ -231,8 +236,8 @@ begin
   if_inj_block <= if_jump_any or ex2_mispredict or if_load_pc or hz_second_word
                   or hz_stall or hz_stop_fetch;
 
-  -- Halt is set only by an HLT that really issues this cycle (not flushed and not bubbled).
-  id_hlt_set <= id_dc.is_hlt and not id_flush_bub;
+  -- Halt is set only by an HLT that really issues this cycle.
+  id_hlt_set <= id_dc.is_hlt and not flush and not hz_stall;
 
   u_irh : entity work.int_reset_halt
     port map (clk => clk, rst => rst, intr_in => intr_in, inj_block => if_inj_block,
@@ -272,22 +277,29 @@ begin
   id_rs1 <= id_instr_hdr(RS1_HI downto RS1_LO);
   id_rs2 <= id_instr_hdr(RS2_HI downto RS2_LO);
 
+  kill_issue <= rst or flush or hz_bubble;
   u_cu : entity work.control_unit
     port map (opcode => id_instr_hdr(OPC_HI downto OPC_LO), swap_phase => hz_swap_phase,
-              ctrl => id_ctrl_w, id_ctrl => id_dc);
+              clk => clk, kill => kill_issue, issued => idex1_ctrl,
+              ctrl => id_ctrl_c, id_ctrl => id_dc);
 
+  -- Register file in Decode: 256 resettable FFs (zero RAM/M10K, zero DSP).
+  -- Written on falling_edge(clk) so WB writes are visible in ID without a bypass mux.
   u_regfile : entity work.register_file
+    generic map (BYPASS => false, NEG_EDGE_WR => true)
     port map (clk => clk, rst => rst, rs1 => id_rs1, rs2 => id_rs2,
               we => wb_reg_write, wr_addr => wb_wr_addr, wr_data => wb_data,
-              data1 => id_data1, data2 => id_data2);
+              data1 => id_rf_data1, data2 => id_rf_data2);
+
+  id_data2_in <= mem_q when id_ctrl_c.ex1.alu_src = '1' else id_rf_data2;
 
   -- Load-use sources: a real load writes a register (RET/RTI also read memory).
   hz_ex1_load  <= idex1_ctrl.mem.mem_read and idex1_ctrl.wb.reg_write;
   hz_ex2_load  <= exex_mem_ctrl.mem_read and exex_wb_ctrl.reg_write;
-  hz_in_flight <= idex1_ctrl.wb.is_ret_load    or idex1_ctrl.wb.is_int_vec    or
-                  exex_wb_ctrl.is_ret_load     or exex_wb_ctrl.is_int_vec     or
-                  exmem_wb_ctrl.is_ret_load    or exmem_wb_ctrl.is_int_vec    or
-                  memwb_wb_ctrl.is_ret_load    or memwb_wb_ctrl.is_int_vec;
+  hz_in_flight <= idex1_ctrl.wb.is_ret_load     or idex1_ctrl.wb.is_int_vec     or
+                  exex_wb_ctrl.is_ret_load      or exex_wb_ctrl.is_int_vec     or
+                  exmem_wb_ctrl.is_ret_load     or exmem_wb_ctrl.is_int_vec    or
+                  memwb_wb_ctrl.is_ret_load     or memwb_wb_ctrl.is_int_vec;
 
   u_hdu : entity work.hazard_unit
     port map (clk => clk, rst => rst, id_ctrl => id_dc, rs1 => id_rs1, rs2 => id_rs2,
@@ -303,25 +315,19 @@ begin
   -- Rdst mux: SWAP-B writes the Rs1 register.
   id_rdst <= id_rs1 when hz_swap_phase = '1' else id_instr_hdr(RDST_HI downto RDST_LO);
 
-  -- Data2 / Imm mux: word 2 is on q in the issue cycle of a 2-word instruction.
-  id_data2_imm <= mem_q when id_ctrl_w.ex1.alu_src = '1' else id_data2;
-
-  -- Fold bubble clearing into ID/EX1's synchronous clear (eliminates 20-bit bubble mux LUTs).
-  id_flush_bub <= flush or hz_bubble;
-
   id_pred <= if_pred_t when DYN_PRED else '0';
 
   -------------------------------------------------------------------------
-  -- ID/EX1
+  -- ID/EX1: Data1, Data2 (RF Rs2 or 32-bit Imm), Imm12, PC field, Rdst/Rs1/Rs2, Pred.
+  -- The control word is registered inside control_unit (issued).
   -------------------------------------------------------------------------
   u_idex1 : entity work.id_ex1_reg
-    generic map (DYN_PRED => DYN_PRED)
-    port map (clk => clk, rst => rst, flush => id_flush_bub,
-              ctrl_in => id_ctrl_w, pred_in => id_pred, pc_field_in => ifid_pc_field,
-              data1_in => id_data1, data2_in => id_data2_imm,
+    port map (clk => clk, rst => rst, flush => flush,
+              ctrl_in => CTRL_NOP, pred_in => id_pred, pc_field_in => ifid_pc_field,
+              data1_in => id_rf_data1, data2_in => id_data2_in,
               imm12_in => mem_q(ADDR_W-1 downto 0),
               rdst_in => id_rdst, rs1_in => id_rs1, rs2_in => id_rs2,
-              ctrl => idex1_ctrl, pred => idex1_pred, pc_field => idex1_pc_field,
+              ctrl => open, pred => idex1_pred, pc_field => idex1_pc_field,
               data1 => idex1_data1, data2 => idex1_data2, imm12 => idex1_imm12,
               rdst => idex1_rdst, rs1 => idex1_rs1, rs2 => idex1_rs2);
 
@@ -349,7 +355,9 @@ begin
     idex1_data2  when others;
 
   u_alu : entity work.alu
-    port map (a => ex1_a, b => ex1_b, in_port => in_port, op => idex1_ctrl.ex1.alu_op,
+    port map (a => ex1_a, b => ex1_b, in_port => in_port,
+              op => idex1_ctrl.ex1.alu_op,
+              pc_field => idex1_pc_field, pass_pc => idex1_ctrl.ex2.store_sel,
               result => ex1_result, flags => ex1_flags);
 
   u_ccr : entity work.ccr_unit
@@ -358,11 +366,11 @@ begin
               save_ccr => exex_wb_ctrl.is_int_vec, restore_ccr => exex_ex2_ctrl.restore_ccr,
               ccr => ex2_ccr);
 
-  -- pc_or_base: PC field for CALL/INT/HW-INT (and Jcc when DYN_PRED), else LDD/STD base register.
-  ex1_use_pc <= idex1_ctrl.ex2.store_sel when not DYN_PRED else
-                '1' when (idex1_ctrl.ex2.store_sel = '1' or idex1_ctrl.ex2.jcc_op /= JCC_NONE) else
-                '0';
-  ex1_pc_or_base <= idex1_pc_field when ex1_use_pc = '1' else ex1_a(ADDR_W-1 downto 0);
+  -- pc_or_base: in static build (DYN_PRED=false) only LDD/STD use pc_or_base in EX2
+  -- (StoreSel already consumed pc_field in EX1, and static Jcc never uses fall-through).
+  ex1_pc_or_base <= idex1_pc_field
+                      when DYN_PRED and (idex1_ctrl.ex2.jcc_op /= JCC_NONE)
+                    else ex1_a(ADDR_W-1 downto 0);
 
   -------------------------------------------------------------------------
   -- EX1/EX2
@@ -398,20 +406,14 @@ begin
     port map (base => exex_pc_or_base, offset => exex_imm12, sp => ex2_sp,
               sp_op => exex_ex2_ctrl.sp_op, mem_addr => ex2_mem_addr, sp_sum => ex2_sp_sum);
 
-  -- StoreSel: CALL / INT / HW-INT push the zero-extended PC field.
-  -- Only the low 12 bits are muxed here; upper 20 bits clear via ex2_mem_reg's hardware sclr (zero_hi).
-  ex2_store_val(DATA_W-1 downto ADDR_W) <= exex_result(DATA_W-1 downto ADDR_W);
-  ex2_store_val(ADDR_W-1 downto 0)      <= exex_pc_or_base when exex_ex2_ctrl.store_sel = '1'
-                                           else exex_result(ADDR_W-1 downto 0);
-
   -------------------------------------------------------------------------
   -- EX2/MEM
   -------------------------------------------------------------------------
   u_ex2mem : entity work.ex2_mem_reg
-    port map (clk => clk, rst => rst, zero_hi => exex_ex2_ctrl.store_sel,
+    port map (clk => clk, rst => rst,
               mem_ctrl_in => exex_mem_ctrl, wb_ctrl_in => exex_wb_ctrl,
-              result_in => ex2_store_val, mem_addr_in => ex2_mem_addr,
-              rdst_in => exex_rdst, int_idx_in => exex_result(0),
+              result_in => exex_result, mem_addr_in => ex2_mem_addr,
+              rdst_in => exex_rdst, int_idx_in => exex_imm12(0),
               mem_ctrl => exmem_mem_ctrl, wb_ctrl => exmem_wb_ctrl, result => exmem_result,
               mem_addr => exmem_mem_addr, rdst => exmem_rdst, int_idx => exmem_int_idx);
 
@@ -444,3 +446,7 @@ begin
               is_int_vec => wb_is_int_vec, int_idx => wb_int_idx);
 
 end architecture rtl;
+
+
+
+

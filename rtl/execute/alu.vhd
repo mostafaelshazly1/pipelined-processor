@@ -3,17 +3,15 @@
 -- Owner       : Youssif Ahmed (C) - Execute 1 & 2 (docs/TEAM.md)
 -- Status      : DONE
 -- Description : ALU: 10 operations (including IN.PORT) and Z, N, C flags.
---               Area rules (Cyclone V ALMs):
---                 1. ONE 32-bit Cyclone V arithmetic-mode adder handles PASSA (A+0), INC (A+0+1),
---                    ADD (A+B), SUB (A+~B+1), and AND ((A&B)+0) via a 2-bit add_mode so both
---                    adder-input LUTs stay within 4 inputs (add_mode[1:0], a[i], b[i]) with 0 pre-LUTs.
---                 2. ONE 5-stage bidirectional logical barrel shifter (s16/s8/s4/s2/s1) packs
---                    2 bits per Cyclone V ALM (5-LUTs sharing 2 control inputs), eliminates
---                    separate input/output reversal muxes, fuses ALU_NOT into s16 at 0 extra ALMs,
---                    and tracks SHL carry-out via 5 scalar 2:1 muxes.
---                 3. ONE 4-to-1 final result mux: Adder / B (PASSB) / Shifter+NOT / IN.PORT
---                    (Z and N flags read result directly, eliminating the extra IN.PORT mux layer).
---                 4. Unused alu_op codes (1010..1111) map to don't-cares ('-') for decode minimization.
+--               Pure combinational, zero-DSP, zero-M10K, Cyclone V area-optimized:
+--                 1. ONE 32-bit adder handles PASSA, INC, ADD, SUB, and AND
+--                    using 2 shared control bits (add_mode) that pack natively
+--                    into Cyclone V's 4-input arithmetic-mode ALMs (17 ALMs).
+--                 2. ONE 5-stage bidirectional barrel shifter handles SHL, SHR,
+--                    PASSB (folded into st4: +-16), and NOT (folded into st3: +-8),
+--                    each stage packing into 0.5 ALM/bit (5-LUTs).
+--                 3. ONE final result mux: Adder/AND, Shifter/PASSB/NOT,
+--                    IN.PORT, and optional EX1 StoreSel zext(pc_field).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -22,231 +20,224 @@ use work.cpu_pkg.all;
 
 entity alu is
   port (
-    a       : in  word_t;
-    b       : in  word_t;   -- FwdB output (register Rs2 or 32-bit Imm loaded in Decode)
-    in_port : in  word_t;   -- IN.PORT (selected when op = ALU_INPORT)
-    op      : in  aluop_t;  -- ALU_* constants
-    result  : out word_t;
-    flags   : out flags_t   -- (FLAG_Z, FLAG_N, FLAG_C)
+    a        : in  word_t;
+    b        : in  word_t;   -- FwdB output (register Rs2 or 32-bit Imm)
+    in_port  : in  word_t;   -- IN.PORT (selected when op = ALU_INPORT)
+    op       : in  aluop_t;  -- ALU_* constants (name u_alu/op used by sim/ta/common.tcl)
+    pc_field : in  addr_t    := (others => '0'); -- optional EX1 StoreSel PC field
+    pass_pc  : in  std_logic := '0';             -- 1: result = zext(pc_field) (CALL/INT/HW-INT)
+    result   : out word_t;
+    flags    : out flags_t   -- (FLAG_Z, FLAG_N, FLAG_C)
   );
 end entity alu;
 
 architecture rtl of alu is
 
-  -- Decoded ALU control (minimized via '-' on unused alu_op 1010..1111)
-  signal add_mode : sel2_t;     -- 00: A+0 (PASSA/INC), 01: A+B (ADD), 10: A+~B (SUB), 11: (A&B)+0 (AND)
-  signal add_cin  : std_logic;  -- 1 for INC, SUB
-  signal res_sel  : sel2_t;     -- 00: adder, 01: B (PASSB), 10: shifter/NOT, 11: in_port
-  signal c_sel    : sel2_t;     -- 00: 0, 01: add_cout, 10: ~add_cout, 11: shl_c
-  signal is_shr   : std_logic;
-  signal is_not   : std_logic;
+  -- Adder: 2-bit mode so each bit uses <= 4 inputs (a(i), b(i), add_mode(1:0))
+  --   "00" : a + 0        (PASSA, INC)
+  --   "01" : a + b        (ADD)
+  --   "10" : a + ~b       (SUB)
+  --   "11" : (a & b) + 0  (AND)
+  signal add_mode  : sel2_t;
+  signal add_x     : word_t;
+  signal add_y     : word_t;
+  signal add_cin   : std_logic;
+  signal add_sum34 : unsigned(33 downto 0);
+  signal add_res   : word_t;
+  signal add_cout  : std_logic;
 
-  -- Adder (fits inside Cyclone V arithmetic-mode 4-LUTs with zero external pre-LUTs)
-  signal add_x, add_y : word_t;
-  signal add_sum34    : unsigned(33 downto 0);
-  signal add_res      : word_t;
-  signal add_cout     : std_logic;
+  -- 5-stage bidirectional shifter with PASSB in st4 and NOT in st3
+  signal is_shl    : std_logic;
+  signal is_shr    : std_logic;
+  signal is_passb  : std_logic;
+  signal is_not    : std_logic;
+  signal sh_l      : std_logic_vector(4 downto 0);
+  signal sh_r      : std_logic_vector(4 downto 0);
+  signal st4       : std_logic_vector(32 downto 0);
+  signal st3       : std_logic_vector(32 downto 0);
+  signal st2       : std_logic_vector(32 downto 0);
+  signal st1       : std_logic_vector(32 downto 0);
+  signal st0       : std_logic_vector(32 downto 0);
 
-  -- 5-stage bidirectional logical shifter + fused NOT (each stage = 16 ALMs on Cyclone V)
-  signal sh3, sh2, sh1, sh0 : std_logic;
-  signal s16, s8, s4, s2    : word_t;
-  signal shifter            : word_t;
-  signal c16, c8, c4, c2    : std_logic;
-  signal shl_c              : std_logic;
+  -- Final mux & flags
+  signal res_sel   : sel2_t;
+  signal c_sel     : sel2_t;
+  signal res_i     : word_t;
+  signal c_flag    : std_logic;
 
-  signal res_i  : word_t;
-  signal c_flag : std_logic;
+  -- Preserve 5-LUT boundaries for 0.5 ALM/bit packing on Cyclone V
+  attribute keep : boolean;
+  attribute keep of sh_l  : signal is true;
+  attribute keep of sh_r  : signal is true;
+  attribute keep of st4   : signal is true;
+  attribute keep of st3   : signal is true;
+  attribute keep of st2   : signal is true;
+  attribute keep of st1   : signal is true;
+  attribute keep of st0     : signal is true;
+  attribute keep of res_sel : signal is true;
+  attribute keep of res_i   : signal is true;
 
 begin
 
   ---------------------------------------------------------------------------
-  -- Compact control decode (unused op encodings 1010..1111 are don't-cares)
+  -- Local operation decode
   ---------------------------------------------------------------------------
-  decode_proc : process (op)
+  process (op)
   begin
     add_mode <= "00";
     add_cin  <= '0';
-    res_sel  <= "00";
     c_sel    <= "00";
-    is_shr   <= '0';
-    is_not   <= '0';
-
     case op is
-      when ALU_PASSA =>
-        null;                                           -- add_mode=00, cin=0, res=adder, c=0
-      when ALU_PASSB =>
-        res_sel  <= "01";                               -- direct B into 4:1 final mux
-      when ALU_NOT =>
-        is_not   <= '1';
-        res_sel  <= "10";                               -- fused into shifter s16 stage
-      when ALU_INC =>
-        add_cin  <= '1';
-        c_sel    <= "01";
-      when ALU_ADD =>
-        add_mode <= "01";
-        c_sel    <= "01";
-      when ALU_SUB =>
-        add_mode <= "10";
-        add_cin  <= '1';
-        c_sel    <= "10";                               -- borrow = not add_cout
-      when ALU_AND =>
-        add_mode <= "11";                               -- (A and B) + 0 inside adder LUT
-      when ALU_SHL =>
-        res_sel  <= "10";
-        c_sel    <= "11";
-      when ALU_SHR =>
-        is_shr   <= '1';
-        res_sel  <= "10";
-      when ALU_INPORT =>
-        res_sel  <= "11";
-      when others =>
-        add_mode <= "--";
-        add_cin  <= '0';                                -- keep clean for time-0 NUMERIC_STD
-        res_sel  <= "--";
-        c_sel    <= "--";
-        is_shr   <= '-';
-        is_not   <= '-';
+      when ALU_INC => add_mode <= "00"; add_cin <= '1'; c_sel <= "01";
+      when ALU_ADD => add_mode <= "01"; c_sel <= "01";
+      when ALU_SUB => add_mode <= "10"; add_cin <= '1'; c_sel <= "10";
+      when ALU_AND => add_mode <= "11";
+      when ALU_SHL => c_sel <= "11";
+      when others  => null;
     end case;
-  end process decode_proc;
+  end process;
+
+  is_shl   <= '1' when op = ALU_SHL   else '0';
+  is_shr   <= '1' when op = ALU_SHR   else '0';
+  is_passb <= '1' when op = ALU_PASSB else '0';
+  is_not   <= '1' when op = ALU_NOT   else '0';
+
+  res_sel  <= "11" when pass_pc = '1' else
+              "10" when op = ALU_INPORT else
+              "01" when (is_shl = '1' or is_shr = '1' or is_passb = '1' or is_not = '1') else
+              "00";
 
   ---------------------------------------------------------------------------
-  -- ONE 32-bit adder (PASSA, INC, ADD, SUB, AND)
-  -- Per bit i, add_x(i) and add_y(i) use only (add_mode[1:0], a(i), b(i)) = 4 inputs,
-  -- folding directly into Cyclone V ALM arithmetic-mode LUTs.
+  -- Adder: PASSA, INC, ADD, SUB, AND
   ---------------------------------------------------------------------------
-  gen_add_in : for i in 0 to DATA_W-1 generate
+  gen_add_ops : for i in 0 to DATA_W-1 generate
     add_x(i) <= (a(i) and b(i)) when add_mode = "11" else a(i);
-    add_y(i) <= b(i)            when add_mode = "01" else
-                not b(i)        when add_mode = "10" else
-                '0';
-  end generate gen_add_in;
+    with add_mode select
+      add_y(i) <= b(i)     when "01",
+                  not b(i) when "10",
+                  '0'      when others;
+  end generate gen_add_ops;
 
-  -- Carry-in rides on an extra LSB: {x,1} + {y,cin}
+  -- ONE 32-bit adder; carry-in rides on an extra LSB: {x,1} + {y,cin}
   add_sum34 <= unsigned('0' & add_x & '1') + unsigned('0' & add_y & add_cin);
   add_res   <= std_logic_vector(add_sum34(32 downto 1));
   add_cout  <= add_sum34(33);
 
   ---------------------------------------------------------------------------
-  -- ONE 5-stage bidirectional logical shifter + fused ALU_NOT
-  -- Every stage fits 2 bits per Cyclone V ALM (4/5-LUTs with 2-3 shared control inputs).
+  -- 5-stage bidirectional shifter (+-16/PASSB, +-8/NOT, +-4, +-2, +-1)
   ---------------------------------------------------------------------------
-  sh3 <= b(3) and not is_not;
-  sh2 <= b(2) and not is_not;
-  sh1 <= b(1) and not is_not;
-  sh0 <= b(0) and not is_not;
+  sh_l(4) <= (b(4) and is_shl) or is_passb;
+  sh_r(4) <= (b(4) and is_shr) or is_passb;
+  sh_l(3) <= (b(3) and is_shl) or is_not;
+  sh_r(3) <= (b(3) and is_shr) or is_not;
+  gen_sh_lo : for k in 0 to 2 generate
+    sh_l(k) <= b(k) and is_shl;
+    sh_r(k) <= b(k) and is_shr;
+  end generate gen_sh_lo;
 
-  gen_s16 : for i in 0 to DATA_W-1 generate
-    gen_lo : if i < 16 generate
-      s16(i) <= not a(i)  when is_not = '1' else
-                a(i)      when b(4) = '0'   else
-                a(i + 16) when is_shr = '1' else
-                '0';
-    end generate gen_lo;
-    gen_hi : if i >= 16 generate
-      s16(i) <= not a(i)  when is_not = '1' else
-                a(i)      when b(4) = '0'   else
-                '0'       when is_shr = '1' else
-                a(i - 16);
-    end generate gen_hi;
-  end generate gen_s16;
+  p_st4 : process (a, b, sh_l(4), sh_r(4))
+  begin
+    for i in 0 to 31 loop
+      if sh_l(4) = '1' and sh_r(4) = '1' then
+        st4(i) <= b(i);
+      elsif sh_l(4) = '1' then
+        if i >= 16 then st4(i) <= a(i - 16); else st4(i) <= '0'; end if;
+      elsif sh_r(4) = '1' then
+        if i < 16 then st4(i) <= a(i + 16); else st4(i) <= '0'; end if;
+      else
+        st4(i) <= a(i);
+      end if;
+    end loop;
+    if sh_l(4) = '1' then st4(32) <= a(16); else st4(32) <= '0'; end if;
+  end process p_st4;
 
-  gen_s8 : for i in 0 to DATA_W-1 generate
-    gen_lo : if i < 8 generate
-      s8(i) <= s16(i)     when sh3 = '0'    else
-               s16(i + 8) when is_shr = '1' else
-               '0';
-    end generate gen_lo;
-    gen_mid : if i >= 8 and i < 24 generate
-      s8(i) <= s16(i)     when sh3 = '0'    else
-               s16(i + 8) when is_shr = '1' else
-               s16(i - 8);
-    end generate gen_mid;
-    gen_hi : if i >= 24 generate
-      s8(i) <= s16(i)     when sh3 = '0'    else
-               '0'        when is_shr = '1' else
-               s16(i - 8);
-    end generate gen_hi;
-  end generate gen_s8;
+  p_st3 : process (st4, sh_l(3), sh_r(3))
+  begin
+    for i in 0 to 31 loop
+      if sh_l(3) = '1' and sh_r(3) = '1' then
+        st3(i) <= not st4(i);
+      elsif sh_l(3) = '1' then
+        if i >= 8 then st3(i) <= st4(i - 8); else st3(i) <= '0'; end if;
+      elsif sh_r(3) = '1' then
+        if i < 24 then st3(i) <= st4(i + 8); else st3(i) <= '0'; end if;
+      else
+        st3(i) <= st4(i);
+      end if;
+    end loop;
+    if sh_l(3) = '1' then st3(32) <= st4(24); else st3(32) <= st4(32); end if;
+  end process p_st3;
 
-  gen_s4 : for i in 0 to DATA_W-1 generate
-    gen_lo : if i < 4 generate
-      s4(i) <= s8(i)     when sh2 = '0'    else
-               s8(i + 4) when is_shr = '1' else
-               '0';
-    end generate gen_lo;
-    gen_mid : if i >= 4 and i < 28 generate
-      s4(i) <= s8(i)     when sh2 = '0'    else
-               s8(i + 4) when is_shr = '1' else
-               s8(i - 4);
-    end generate gen_mid;
-    gen_hi : if i >= 28 generate
-      s4(i) <= s8(i)     when sh2 = '0'    else
-               '0'       when is_shr = '1' else
-               s8(i - 4);
-    end generate gen_hi;
-  end generate gen_s4;
+  p_st2 : process (st3, sh_l(2), sh_r(2))
+  begin
+    for i in 0 to 31 loop
+      if sh_l(2) = '1' then
+        if i >= 4 then st2(i) <= st3(i - 4); else st2(i) <= '0'; end if;
+      elsif sh_r(2) = '1' then
+        if i < 28 then st2(i) <= st3(i + 4); else st2(i) <= '0'; end if;
+      else
+        st2(i) <= st3(i);
+      end if;
+    end loop;
+    if sh_l(2) = '1' then st2(32) <= st3(28); else st2(32) <= st3(32); end if;
+  end process p_st2;
 
-  gen_s2 : for i in 0 to DATA_W-1 generate
-    gen_lo : if i < 2 generate
-      s2(i) <= s4(i)     when sh1 = '0'    else
-               s4(i + 2) when is_shr = '1' else
-               '0';
-    end generate gen_lo;
-    gen_mid : if i >= 2 and i < 30 generate
-      s2(i) <= s4(i)     when sh1 = '0'    else
-               s4(i + 2) when is_shr = '1' else
-               s4(i - 2);
-    end generate gen_mid;
-    gen_hi : if i >= 30 generate
-      s2(i) <= s4(i)     when sh1 = '0'    else
-               '0'       when is_shr = '1' else
-               s4(i - 2);
-    end generate gen_hi;
-  end generate gen_s2;
+  p_st1 : process (st2, sh_l(1), sh_r(1))
+  begin
+    for i in 0 to 31 loop
+      if sh_l(1) = '1' then
+        if i >= 2 then st1(i) <= st2(i - 2); else st1(i) <= '0'; end if;
+      elsif sh_r(1) = '1' then
+        if i < 30 then st1(i) <= st2(i + 2); else st1(i) <= '0'; end if;
+      else
+        st1(i) <= st2(i);
+      end if;
+    end loop;
+    if sh_l(1) = '1' then st1(32) <= st2(30); else st1(32) <= st2(32); end if;
+  end process p_st1;
 
-  gen_s1 : for i in 0 to DATA_W-1 generate
-    gen_lo : if i = 0 generate
-      shifter(i) <= s2(i)     when sh0 = '0'    else
-                    s2(i + 1) when is_shr = '1' else
-                    '0';
-    end generate gen_lo;
-    gen_mid : if i >= 1 and i < 31 generate
-      shifter(i) <= s2(i)     when sh0 = '0'    else
-                    s2(i + 1) when is_shr = '1' else
-                    s2(i - 1);
-    end generate gen_mid;
-    gen_hi : if i = 31 generate
-      shifter(i) <= s2(i)     when sh0 = '0'    else
-                    '0'       when is_shr = '1' else
-                    s2(i - 1);
-    end generate gen_hi;
-  end generate gen_s1;
-
-  -- SHL carry-out: bit 32 of 33-bit left shift (0 when shamt = 0)
-  c16   <= a(16)   when b(4) = '1' else '0';
-  c8    <= s16(24) when b(3) = '1' else c16;
-  c4    <= s8(28)  when b(2) = '1' else c8;
-  c2    <= s4(30)  when b(1) = '1' else c4;
-  shl_c <= s2(31)  when b(0) = '1' else c2;
+  p_st0 : process (st1, sh_l(0), sh_r(0))
+  begin
+    for i in 0 to 31 loop
+      if sh_l(0) = '1' then
+        if i >= 1 then st0(i) <= st1(i - 1); else st0(i) <= '0'; end if;
+      elsif sh_r(0) = '1' then
+        if i < 31 then st0(i) <= st1(i + 1); else st0(i) <= '0'; end if;
+      else
+        st0(i) <= st1(i);
+      end if;
+    end loop;
+    if sh_l(0) = '1' then st0(32) <= st1(31); else st0(32) <= st1(32); end if;
+  end process p_st0;
 
   ---------------------------------------------------------------------------
-  -- ONE 4:1 final result mux (Adder / B / Shifter+NOT / IN.PORT)
+  -- Final result mux: "00" Adder/AND, "01" Shifter/PASSB/NOT, "10" IN.PORT,
+  --                   "11" StoreSel zext(pc_field) (upper 20 bits stay 5-LUT)
   ---------------------------------------------------------------------------
-  with res_sel select
-    res_i <= add_res when "00",
-             b       when "01",
-             shifter when "10",
-             in_port when others;
+  gen_res_lo : for i in 0 to ADDR_W-1 generate
+    with res_sel select
+      res_i(i) <= pc_field(i) when "11",
+                  in_port(i)  when "10",
+                  st0(i)      when "01",
+                  add_res(i)  when others;
+  end generate gen_res_lo;
+
+  gen_res_hi : for i in ADDR_W to DATA_W-1 generate
+    with res_sel select
+      res_i(i) <= '0'        when "11",
+                  in_port(i) when "10",
+                  st0(i)     when "01",
+                  add_res(i) when others;
+  end generate gen_res_hi;
 
   result <= res_i;
 
   ---------------------------------------------------------------------------
-  -- Flags (IN never writes CCR, so Z/N read res_i directly without an extra mux)
+  -- Flags (IN and StoreSel never write CCR; Z and N come directly from res_i)
   ---------------------------------------------------------------------------
   with c_sel select
     c_flag <= add_cout     when "01",
               not add_cout when "10",
-              shl_c        when "11",
+              st0(32)      when "11",
               '0'          when others;
 
   flags(FLAG_Z) <= '1' when res_i = x"00000000" else '0';

@@ -30,16 +30,15 @@ end entity pc_unit;
 architecture rtl of pc_unit is
   signal pc_r     : addr_t;   -- name used by wave.do: keep it
   signal pc_inc   : addr_t;
-  signal load_en  : std_logic;
-  signal load_val : addr_t;
+  signal pc_next  : addr_t;
 begin
 
-  -- Cyclone V loadable-counter structure: pc_r + 1 uses the arithmetic chain while
-  -- non-sequential targets (PCSRC_Q = 01, PCSRC_REDIR = 10) ride hardware sload;
-  -- PCSRC_PC1 (00) and unused (11) both select pc_inc.
-  pc_inc   <= std_logic_vector(unsigned(pc_r) + 1);   -- wraps 4095 -> 0
-  load_en  <= pc_src(1) xor pc_src(0);
-  load_val <= redir_target when pc_src(1) = '1' else q_target;
+  pc_inc <= std_logic_vector(unsigned(pc_r) + 1);   -- wraps 4095 -> 0
+
+  with pc_src select
+    pc_next <= q_target     when PCSRC_Q,
+               redir_target when PCSRC_REDIR,
+               pc_inc       when others;            -- PCSRC_PC1
 
   process (clk)
   begin
@@ -47,11 +46,7 @@ begin
       if rst = '1' then
         pc_r <= (others => '0');
       elsif pc_write = '1' then
-        if load_en = '1' then
-          pc_r <= load_val;
-        else
-          pc_r <= pc_inc;
-        end if;
+        pc_r <= pc_next;
       end if;
     end if;
   end process;

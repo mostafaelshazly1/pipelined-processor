@@ -35,3 +35,7 @@ Thumbs.db
 # tools/simcheck output
 tools/simcheck/out/
 sim/system/runner_tests/build/
+sim/system/directed/build/
+TestCases/build/
+/verify-*/
+!programs/build/basic.mif
