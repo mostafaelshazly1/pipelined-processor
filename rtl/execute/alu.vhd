@@ -102,7 +102,7 @@ begin
   is_passb <= '1' when op = ALU_PASSB else '0';
   is_not   <= '1' when op = ALU_NOT   else '0';
 
-  res_sel  <= "00" when pass_pc = '1' else
+  res_sel  <= "11" when pass_pc = '1' else
               "10" when op = ALU_INPORT else
               "01" when (is_shl = '1' or is_shr = '1' or is_passb = '1' or is_not = '1') else
               "00";
@@ -210,15 +210,24 @@ begin
   end process p_st0;
 
   ---------------------------------------------------------------------------
-  -- Final result mux: "00" Adder/AND/StoreSel, "01" Shifter/PASSB/NOT, "10" IN.PORT
-  -- All 32 bits are 3:1 muxes (5-LUT = 0.5 ALM/bit = 16 ALMs).
+  -- Final result mux: "00" Adder/AND, "01" Shifter/PASSB/NOT, "10" IN.PORT,
+  --                   "11" StoreSel zext(pc_field) (upper 20 bits stay 5-LUT)
   ---------------------------------------------------------------------------
-  gen_res : for i in 0 to DATA_W-1 generate
+  gen_res_lo : for i in 0 to ADDR_W-1 generate
     with res_sel select
-      res_i(i) <= in_port(i) when "10",
+      res_i(i) <= pc_field(i) when "11",
+                  in_port(i)  when "10",
+                  st0(i)      when "01",
+                  add_res(i)  when others;
+  end generate gen_res_lo;
+
+  gen_res_hi : for i in ADDR_W to DATA_W-1 generate
+    with res_sel select
+      res_i(i) <= '0'        when "11",
+                  in_port(i) when "10",
                   st0(i)     when "01",
                   add_res(i) when others;
-  end generate gen_res;
+  end generate gen_res_hi;
 
   result <= res_i;
 

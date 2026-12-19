@@ -10,7 +10,7 @@
 --                 - PC-field mux (PC+1, or PC when IntInj)
 --                 - bubble mux (ctrl or CTRL_NOP)
 --                 - Rdst mux (Rdst, or Rs1 for SWAP-B)
---                 - EX1 register file read (u_regfile: 256 FFs, 0 RAM, 0 DSP) + factored 5-LUT fwd muxes
+--                 - Decode-stage register file (u_regfile: 256 FFs, 0 RAM, 0 DSP, falling-edge WB write) -> ID/EX1.data1/data2
 --                 - EX1 StoreSel folded into ALU final mux (zext(pc_field) when store_sel = '1')
 --                 - EX1 pc_or_base mux: FwdA[11:0] in static build (and LDD/STD); pc_field for dynamic Jcc
 --                 - Memory-only M10K (u_memory 4K x 32 = 16 M10Ks; zero auxiliary RAM/ROM/DSP)
@@ -96,7 +96,11 @@ architecture rtl of processor is
   signal id_rs1         : reg_t;
   signal id_rs2         : reg_t;
   signal id_rdst        : reg_t;     -- after the Rdst mux
+  signal id_ctrl_c      : ctrl_t;    -- immediate Decode control word (for id_ctrl_c.ex1.alu_src)
   signal id_dc          : id_ctrl_t; -- Decode-only signals
+  signal id_rf_data1    : word_t;
+  signal id_rf_data2    : word_t;
+  signal id_data2_in    : word_t;    -- mem_q when alu_src=1 else RF Data2
   signal id_pred        : std_logic;
   signal id_hlt_set     : std_logic;
   signal hz_stall       : std_logic;
@@ -117,18 +121,14 @@ architecture rtl of processor is
   signal idex1_ctrl     : ctrl_t;
   signal idex1_pred     : std_logic;
   signal idex1_pc_field : addr_t;
-  signal idex1_imm32    : word_t;    -- word 2 (mem_q) captured in ID; low 12 bits = imm12
+  signal idex1_data1    : word_t;
+  signal idex1_data2    : word_t;    -- RF Data2, or full 32-bit Imm (mem_q) when alu_src = 1
+  signal idex1_imm12    : addr_t;    -- q[11:0] for LDD/STD offset and Jcc target
   signal idex1_rdst     : reg_t;
   signal idex1_rs1      : reg_t;
   signal idex1_rs2      : reg_t;
-  signal ex1_rf_data1   : word_t;
-  signal ex1_rf_data2   : word_t;
   signal ex1_fwd_a      : sel2_t;
   signal ex1_fwd_b      : sel2_t;
-  signal ex1_is_fwd_a   : std_logic;
-  signal ex1_use_nonrf_b : std_logic;
-  signal ex1_fwd_a_val  : word_t;
-  signal ex1_fwd_b_val  : word_t;
   signal ex1_a          : word_t;
   signal ex1_b          : word_t;
   signal ex1_result     : word_t;
@@ -188,18 +188,14 @@ architecture rtl of processor is
 
   signal flush : std_logic;   -- Mispredict
 
-  -- Preserve 5-LUT mux boundaries on 12-bit and 32-bit datapaths (prevents select inlining into 6-LUTs)
+  -- Preserve mux select boundaries on 12-bit and 32-bit datapaths
   attribute keep : boolean;
-  attribute keep of if_pc_src       : signal is true;
-  attribute keep of if_int_inj      : signal is true;
-  attribute keep of mem_op          : signal is true;
-  attribute keep of if_vec_read     : signal is true;
-  attribute keep of ex1_fwd_a       : signal is true;
-  attribute keep of ex1_fwd_b       : signal is true;
-  attribute keep of ex1_is_fwd_a    : signal is true;
-  attribute keep of ex1_use_nonrf_b : signal is true;
-  attribute keep of ex1_fwd_a_val   : signal is true;
-  attribute keep of ex1_fwd_b_val   : signal is true;
+  attribute keep of if_pc_src   : signal is true;
+  attribute keep of if_int_inj  : signal is true;
+  attribute keep of mem_op      : signal is true;
+  attribute keep of if_vec_read : signal is true;
+  attribute keep of ex1_fwd_a   : signal is true;
+  attribute keep of ex1_fwd_b   : signal is true;
 
 begin
 
@@ -285,15 +281,17 @@ begin
   u_cu : entity work.control_unit
     port map (opcode => id_instr_hdr(OPC_HI downto OPC_LO), swap_phase => hz_swap_phase,
               clk => clk, kill => kill_issue, issued => idex1_ctrl,
-              ctrl => open, id_ctrl => id_dc);
+              ctrl => id_ctrl_c, id_ctrl => id_dc);
 
-  -- Register file: 256 resettable FFs (zero RAM/M10K, zero DSP).
-  -- Written on falling_edge(clk) so WB writes are visible in EX1 without a FWD_WB mux.
+  -- Register file in Decode: 256 resettable FFs (zero RAM/M10K, zero DSP).
+  -- Written on falling_edge(clk) so WB writes are visible in ID without a bypass mux.
   u_regfile : entity work.register_file
     generic map (BYPASS => false, NEG_EDGE_WR => true)
-    port map (clk => clk, rst => rst, rs1 => idex1_rs1, rs2 => idex1_rs2,
+    port map (clk => clk, rst => rst, rs1 => id_rs1, rs2 => id_rs2,
               we => wb_reg_write, wr_addr => wb_wr_addr, wr_data => wb_data,
-              data1 => ex1_rf_data1, data2 => ex1_rf_data2);
+              data1 => id_rf_data1, data2 => id_rf_data2);
+
+  id_data2_in <= mem_q when id_ctrl_c.ex1.alu_src = '1' else id_rf_data2;
 
   -- Load-use sources: a real load writes a register (RET/RTI also read memory).
   hz_ex1_load  <= idex1_ctrl.mem.mem_read and idex1_ctrl.wb.reg_write;
@@ -320,18 +318,17 @@ begin
   id_pred <= if_pred_t when DYN_PRED else '0';
 
   -------------------------------------------------------------------------
-  -- ID/EX1: word 2 (q[31:0], the 32-bit Imm), PC field, Rdst/Rs1/Rs2, Pred.
-  -- The control word is registered inside control_unit (issued). The RF is
-  -- read in EX1 with ID/EX1.Rs1/Rs2, so Data1/Data2 from the RF are not stored.
+  -- ID/EX1: Data1, Data2 (RF Rs2 or 32-bit Imm), Imm12, PC field, Rdst/Rs1/Rs2, Pred.
+  -- The control word is registered inside control_unit (issued).
   -------------------------------------------------------------------------
   u_idex1 : entity work.id_ex1_reg
     port map (clk => clk, rst => rst, flush => flush,
               ctrl_in => CTRL_NOP, pred_in => id_pred, pc_field_in => ifid_pc_field,
-              data1_in => (others => '0'), data2_in => mem_q,
-              imm12_in => (others => '0'),
+              data1_in => id_rf_data1, data2_in => id_data2_in,
+              imm12_in => mem_q(ADDR_W-1 downto 0),
               rdst_in => id_rdst, rs1_in => id_rs1, rs2_in => id_rs2,
               ctrl => open, pred => idex1_pred, pc_field => idex1_pc_field,
-              data1 => open, data2 => idex1_imm32, imm12 => open,
+              data1 => idex1_data1, data2 => idex1_data2, imm12 => idex1_imm12,
               rdst => idex1_rdst, rs1 => idex1_rs1, rs2 => idex1_rs2);
 
   -------------------------------------------------------------------------
@@ -342,30 +339,20 @@ begin
               alu_src => idex1_ctrl.ex1.alu_src, swap_b => idex1_ctrl.ex1.swap_b,
               exex_rdst => exex_rdst, exex_reg_write => exex_wb_ctrl.reg_write,
               exmem_rdst => exmem_rdst, exmem_reg_write => exmem_wb_ctrl.reg_write,
-              memwb_rdst => (others => '0'), memwb_reg_write => '0',
+              memwb_rdst => memwb_rdst, memwb_reg_write => memwb_wb_ctrl.reg_write,
               fwd_a => ex1_fwd_a, fwd_b => ex1_fwd_b);
 
-  -- Only EX1/EX2 ("01") and EX2/MEM ("10") forward; falling-edge RF write handles WB.
-  -- StoreSel (CALL/INT/HW-INT) folds zext(pc_field) into ex1_fwd_a_val (5-LUT/4-LUT, 0 extra ALMs)
-  -- so u_alu's final mux drops from 4:1 (12x 6-LUT) to 3:1 (all 32x 5-LUT).
-  ex1_is_fwd_a <= ex1_fwd_a(1) or ex1_fwd_a(0) or idex1_ctrl.ex2.store_sel;
-  ex1_fwd_a_val(ADDR_W-1 downto 0) <= idex1_pc_field             when idex1_ctrl.ex2.store_sel = '1' else
-                                      exex_result(ADDR_W-1 downto 0) when ex1_fwd_a(0) = '1' else
-                                      exmem_result(ADDR_W-1 downto 0);
-  ex1_fwd_a_val(DATA_W-1 downto ADDR_W) <= (others => '0')                    when idex1_ctrl.ex2.store_sel = '1' else
-                                           exex_result(DATA_W-1 downto ADDR_W) when ex1_fwd_a(0) = '1' else
-                                           exmem_result(DATA_W-1 downto ADDR_W);
-  ex1_a <= ex1_fwd_a_val when ex1_is_fwd_a = '1' else ex1_rf_data1;
-
-  -- ex1_fwd_b_val is a 3:1 mux (5-LUT, 0.5 ALM/bit) of exex / exmem / imm32:
-  --   "01" -> exex_result, "10" -> exmem_result, "00" -> idex1_imm32
-  with ex1_fwd_b select ex1_fwd_b_val <=
+  with ex1_fwd_a select ex1_a <=
     exex_result  when FWD_EXEX,
     exmem_result when FWD_EXMEM,
-    idex1_imm32  when others;
+    wb_data      when FWD_WB,
+    idex1_data1  when others;
 
-  ex1_use_nonrf_b <= ex1_fwd_b(1) or ex1_fwd_b(0) or idex1_ctrl.ex1.alu_src;
-  ex1_b           <= ex1_fwd_b_val when ex1_use_nonrf_b = '1' else ex1_rf_data2;
+  with ex1_fwd_b select ex1_b <=
+    exex_result  when FWD_EXEX,
+    exmem_result when FWD_EXMEM,
+    wb_data      when FWD_WB,
+    idex1_data2  when others;
 
   u_alu : entity work.alu
     port map (a => ex1_a, b => ex1_b, in_port => in_port,
@@ -394,7 +381,7 @@ begin
               ex2_ctrl_in => idex1_ctrl.ex2, mem_ctrl_in => idex1_ctrl.mem,
               wb_ctrl_in => idex1_ctrl.wb, pred_in => idex1_pred,
               pc_or_base_in => ex1_pc_or_base, result_in => ex1_result,
-              imm12_in => idex1_imm32(ADDR_W-1 downto 0), rdst_in => idex1_rdst,
+              imm12_in => idex1_imm12, rdst_in => idex1_rdst,
               ex2_ctrl => exex_ex2_ctrl, mem_ctrl => exex_mem_ctrl, wb_ctrl => exex_wb_ctrl,
               pred => exex_pred, pc_or_base => exex_pc_or_base, result => exex_result,
               imm12 => exex_imm12, rdst => exex_rdst);

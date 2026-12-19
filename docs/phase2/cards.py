@@ -24,7 +24,7 @@ people=[
 ("Start with a fresh image","Each DO file invokes Python with --ta-hex. Bare 200 means hex 200, including the reset vector. ModelSim loads the generated .mem. Quartus uses programs/build/basic.mif separately."),
 ("Show the IN and OUT events","An unflushed EX1 IN consumes the next value. Inputs E and 10 give OUT writes 0000000F and FFFFFFEA. The script checks WB events, including repeated equal values."),
 ("Explain the stop condition","The clock period is 10 ns. Reset covers one rising edge. Six consecutive halted samples let older instructions finish. A live run skips golden comparisons. The checked run validates final state and ordered writes."),
-("Show the fitter","Open quartus/processor.qpf in Quartus Prime Lite. Show 503 ALMs, 604 registers, 16 M10Ks (main memory only) and 0 DSPs. The register file uses 256 FFs and zero RAM. Pin and timing warnings remain. This is an area result.")],
+("Show the fitter","Open quartus/processor.qpf in Quartus Prime Lite. Show 547 ALMs, 653 registers, 16 M10Ks (main memory only) and 0 DSPs. The register file uses 256 FFs and zero RAM. Pin and timing warnings remain. This is an area result.")],
 "Run do sim/ta/OneOperand.do live 1 2. The outputs become 00000002 and FFFFFFF8. Rerun without arguments to restore the original inputs.")]
 out=Path('output/pdf')
 out.mkdir(parents=True,exist_ok=True)
@@ -54,6 +54,6 @@ for index,(person,role,case,topics,edit) in enumerate(people):
     body(639,edit,58)
     label(43,710,'do sim/ta/'+case+'.do live'+['',' 6 21','',' 1 2'][index],11,navy,'cobo')
     body(747,'Edit the local TestCases copy, save and rerun. Undo the edit and run the checked DO file again. All data and addresses are hexadecimal. Cycle counts are decimal.')
-    label(43,813,'ASTRA_FF_RESET     /     STATIC 503 ALMs (0 DSP, 16 M10K)                      QUARTUS LITE',10,teal,'hebo')
+    label(43,813,'ASTRA_FF_RESET     /     STATIC 547 ALMs (0 DSP, 16 M10K)                      QUARTUS LITE',10,teal,'hebo')
     d.save(out/(person.replace(' ','-')+'.pdf'),deflate=True)
     d.close()
