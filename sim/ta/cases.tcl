@@ -5,6 +5,10 @@ set inputs(TwoOperand) {6 20}
 set inputs(Memory) {10FE19 21FFFF E5F320 600}
 set inputs(Branch) {30 50 100 300 FFFF FFFF 400}
 set inputs(BranchPrediction) {}
+set inputs(BranchLive) {20 70 150 2A0 AAAA BBBB 600}
+set inputs(BranchPredictionLive) {}
+set inputs(Live5) {}
+set inputs(Live) {}
 set expected(OneOperand) {{0 F FFFFFFEA 5 0 0 0 0} 010 {F FFFFFFEA}}
 set expected(TwoOperand) {{0 0 1E0000 0 F328 FFFE 3 0} 100 {1E0000}}
 set expected(Memory) {{600 10FE19 7F5 10FE19 7F5 7F5 0 0} 000 {}}

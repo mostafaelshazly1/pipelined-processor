@@ -32,6 +32,8 @@ proc ta_run {name dyn mode {override default}} {
     set stores {}
     set misses 0
     set branches 0
+    set intrTargets {}
+    set intrArmed 0
     for {set cycle 1} {$cycle <= 4096} {incr cycle} {
         # Sample the instruction just before its EX1 result is clocked.
         if {[ta_read u_alu/op binary] eq "1001" && [ta_read flush binary] eq "0"} {
@@ -41,6 +43,12 @@ proc ta_run {name dyn mode {override default}} {
             incr used
             echo "IN $used = $word at cycle $cycle"
         }
+        if {$cycle in $intrTargets} {
+            force -freeze /processor_tb/intr_in 1
+            echo "INTR.IN = 1 at cycle $cycle"
+        } elseif {[llength $intrTargets] > 0} {
+            force -freeze /processor_tb/intr_in 0
+        }
         if {[ta_read ex2_bht_upd_en binary] eq "1"} {incr branches}
         if {[ta_read flush binary] eq "1"} {incr misses}
         if {[ta_read mem_we binary] eq "1"} {
@@ -48,7 +56,15 @@ proc ta_run {name dyn mode {override default}} {
         }
         set outen [ta_read memwb_wb_ctrl.out_en binary]
         run 10 ns
-        if {$outen eq "1"} {lappend outputs [examine -radix hex /processor_tb/out_port]}
+        if {$outen eq "1"} {
+            set outVal [string toupper [examine -radix hex /processor_tb/out_port]]
+            lappend outputs $outVal
+            if {$name eq "Live" && !$intrArmed && $outVal eq "00000070"} {
+                set intrArmed 1
+                set intrTargets [list [expr {$cycle + 20}] [expr {$cycle + 51}] [expr {$cycle + 83}]]
+                echo "Live case 7 printed 70 at cycle $cycle; scheduling INTR.IN at cycles $intrTargets"
+            }
+        }
         if {[ta_read u_irh/halt_r binary] eq "1"} {incr streak} else {set streak 0}
         if {$streak == 6} {break}
     }

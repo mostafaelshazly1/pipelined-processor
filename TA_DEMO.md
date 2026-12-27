@@ -1,9 +1,10 @@
 # Team 12 | TA discussion kit
 
-Use the **Astra_FF_Reset** directory. Double-click **Start-TA.cmd** to start the Memory case, or open ModelSim in this directory and type the commands below in Transcript. Python 3 must be on PATH. The launcher looks for Quartus Lite 16.1's ModelSim installation on C: and then checks PATH. In a ZIP extraction, use a writable folder. Close any other simulation using this work library. The scripts rebuild work and close the currently loaded design.
+Open ModelSim in the repository root (or double-click **Start-TA.cmd** to start the Memory case) and type the commands below in Transcript. Python 3 must be on PATH. The launcher looks for Quartus Lite 16.1's ModelSim installation on C: and then checks PATH. In a ZIP extraction, use a writable folder. Close any other simulation using this work library. The scripts rebuild work and close the currently loaded design.
 
 ## Run one at a time
 
+**Official TA test cases:**
 ```tcl
 do sim/ta/Memory.do
 do sim/ta/OneOperand.do
@@ -11,6 +12,15 @@ do sim/ta/TwoOperand.do
 do sim/ta/Branch.do
 do sim/ta/BranchPrediction.do
 do sim/ta/BranchPredictionDynamic.do
+```
+
+**Live TA discussion test cases:**
+```tcl
+do sim/ta/BranchLive.do
+do sim/ta/BranchPredictionLive.do
+do sim/ta/BranchPredictionLiveDynamic.do
+do sim/ta/Live5.do
+do sim/ta/Live.do
 ```
 
 Each command assembles the local **TestCases** source, recompiles VHDL, reloads RAM, resets for one edge and runs to HLT plus pipeline drain. Look for **TA PASS**. Data and addresses are hex. Cycle counts are decimal. See [the test plan](docs/phase2/TEST_PLAN.md) for expected results and [the rehearsal](docs/phase2/DISCUSSION_PLAN.md) for roles.
@@ -36,7 +46,7 @@ Live mode skips the original golden checks. It still stops on missing inputs, as
 do sim/ta/run_all.do
 ```
 
-Expect **TA ALL PASS 10/10**. For a faster check without the GUI, run `vsim -c -do "do sim/ta/run_all.do; quit -f"` with ModelSim on PATH. The existing decimal-mode suite uses `do sim/system/run_all.do programs sim/system/directed`. Run assembler tests with `python -B -m unittest discover -s assembler -v`.
+Expect **TA ALL PASS 18/18 (10 checked + 8 live)** (all 9 TA test cases across both static and dynamic builds). For a faster check without the GUI, run `vsim -c -do "do sim/ta/run_all.do; quit -f"` with ModelSim on PATH. The existing decimal-mode suite uses `do sim/system/run_all.do programs sim/system/directed`. Run assembler tests with `python -B -m unittest discover -s assembler -v`.
 
 ## Quartus compilation
 

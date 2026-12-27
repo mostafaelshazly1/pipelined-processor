@@ -22,4 +22,17 @@ All end at SP = FFF. The test harness checks all eight registers, SP, flags, fin
 - Branch consumes 30, 50, 100, 300, FFFF, FFFF and 400. Vector words 001, 002 and 003 hold C00, 800 and A00. Only INT 0 and INT 1 execute. The ordered stack writes are FFF=300, FFE=33, FFF=403 and FFF=405. Verify the skipped INC instructions leave R7 unchanged.
 - BranchPrediction emits 4 through 800 by doubling, then 6 through 300 by doubling, then 301. The first JZ is taken only on the eleventh encounter. The second is taken seven times and falls through once. Compare both final states before quoting the nine cycles saved.
 
+## Live discussion test cases (added during TA grading)
+
+In addition to the five pre-demo cases above, four live test cases given during the TA discussion are included in `TestCases/` with dedicated ModelSim scripts under `sim/ta/`:
+
+| Case | Script(s) | Focus |
+| --- | --- | --- |
+| `BranchLive` | `sim/ta/BranchLive.do` | Live branch/call/INT/RTI variant with updated `IN` sequence (`20 70 150 2A0 AAAA BBBB 600`) |
+| `BranchPredictionLive` | `sim/ta/BranchPredictionLive.do`, `sim/ta/BranchPredictionLiveDynamic.do` | Live static vs. 2-bit BHT dynamic branch prediction comparison |
+| `Live5` | `sim/ta/Live5.do` | 5-case hazard suite covering `SWAP`, load-use stalls, and EX2 address forwarding |
+| `Live` | `sim/ta/Live.do` | 9-case comprehensive suite including three `INTR.IN` hardware interrupt pulses (+20, +51, +83 cycles after case 7 outputs `0x70`) |
+
+All nine cases (5 golden-checked + 4 live discussion cases) run across both static (`DYN_PRED = false`) and dynamic (`DYN_PRED = true`) builds via `do sim/ta/run_all.do` (`18/18`).
+
 The original team regression still covers hardware interrupts and other cases outside the TA files. The TA scripts exercise RTL. The existing post-fit smoke tests have different memory images.

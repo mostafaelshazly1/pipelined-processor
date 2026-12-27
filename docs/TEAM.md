@@ -6,12 +6,12 @@ The split follows the pipeline: each member owns one area end to end (RTL + unit
 
 ## Members
 
-| | Name | ID | GitHub |
-|---|---|---|---|
-| **A** | Moaz Amr | 91250759 | [Moaz-Amr-Mohammed](https://github.com/Moaz-Amr-Mohammed) |
-| **B** | Mostafa Elshazly | 91250756 | [mostafaelshazly1](https://github.com/mostafaelshazly1) |
-| **C** | Youssif Ahmed | 91250874 | [EngYoussifAhmedFouad](https://github.com/EngYoussifAhmedFouad) |
-| **D** | Mahmoud Aboelelaa | 91250690 | [mahmoudaboelelaa9-lab](https://github.com/mahmoudaboelelaa9-lab) |
+| | Name | GitHub |
+|---|---|---|
+| **A** | Moaz Amr | [Moaz-Amr-Mohammed](https://github.com/Moaz-Amr-Mohammed) |
+| **B** | Mostafa Elshazly | [mostafaelshazly1](https://github.com/mostafaelshazly1) |
+| **C** | Youssif Ahmed | [EngYoussifAhmedFouad](https://github.com/EngYoussifAhmedFouad) |
+| **D** | Mahmoud Aboelelaa | [mahmoudaboelelaa9-lab](https://github.com/mahmoudaboelelaa9-lab) |
 
 ---
 

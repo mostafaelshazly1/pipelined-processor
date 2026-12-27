@@ -1,112 +1,143 @@
-# 6-Stage Pipelined Von Neumann Processor (VHDL)
+# 6-Stage Pipelined Von Neumann Processor (VHDL · Cyclone V)
 
-> **368-ALM build** | [TA demo and live edits](TA_DEMO.md) | Run `do sim/ta/run_all.do` in ModelSim from the project root. Open `quartus/processor.qpf` in Quartus Lite 16.1 for the static build.
+> **547 ALMs · 653 registers · 85.13 MHz · 0 DSPs · 16 M10Ks (131,072 bits)** | [Interactive Pipeline Simulator](docs/phase2/Pipeline_simulator.html) | [TA Demo & Test Suite](TA_DEMO.md) | [Design Changes (#1–#25)](docs/phase2/DESIGN_CHANGES.md)
 
-CMPS 301 Computer Architecture, Fall 2026 · Cairo University · **Team 12**
+CMPS 301 Computer Architecture · Cairo University · **Team 12**
 
-A 32-bit RISC-like processor with a 6-stage pipeline (IF, ID, EX1, EX2, MEM, WB) and **one memory for both program and data** (4K × 32, M10K, synchronous read).
+A synthesizable 32-bit RISC-like processor written in VHDL with a **6-stage pipeline** (`IF`, `ID`, `EX1`, `EX2`, `MEM`, `WB`) and a **single unified Von Neumann memory** (`4K × 32`, 1-port synchronous M10K) shared by instructions, interrupt vectors, and data.
 
-| Phase | What | Status |
+| Phase | Deliverables | Status |
 |---|---|---|
-| Phase 1 | Design, schematic, report | ✅ Submitted: [`docs/phase1/`](docs/phase1/) (with the TA's comments) |
-| Phase 2 | Updated design, VHDL, testbenches, assembler, Quartus | 🚧 In progress: [`docs/phase2/`](docs/phase2/) |
-
-> **New to the repo?** Read [`CONTRIBUTING.md`](CONTRIBUTING.md) (the rules), [`docs/TEAM.md`](docs/TEAM.md) (who does what), and [`docs/phase2/DESIGN_CHANGES.md`](docs/phase2/DESIGN_CHANGES.md) (**#12–#19**: latest ALM optimizations & TA compliance updates) first.
+| Phase 1 | Architecture design, schematic, report | ✅ Completed — [`docs/phase1/`](docs/phase1/) |
+| Phase 2 | Final RTL, testbenches, assembler, interactive simulator, TA suite, Quartus synthesis | ✅ Completed — [`docs/phase2/`](docs/phase2/) |
 
 ---
 
-## Features
+## FPGA Synthesis Results (Cyclone V `5CSEMA5F31C6`)
 
-- **6 stages:** Fetch, Decode, Execute 1 (ALU), Execute 2 (branch resolution, LDD/STD address), Memory, Write-back.
-- **Von Neumann memory:** one port shared by fetch, vector reads and the Memory stage. The Memory stage has priority (structural hazard → fetch waits 1 cycle).
-- **2-word instructions:** the 16-bit Imm/Offset is in a second memory word. Word 1 waits in IR Hold while word 2 is fetched.
-- **Forwarding** from EX1/EX2, EX2/MEM and WB into EX1. Load-use stalls are 2 cycles at distance 1, and 1 cycle at distance 2.
-- **Static branch prediction** (not taken, resolved in EX2, penalty 3). JMP/CALL jump in Decode (penalty 1).
-- **Bonus:** 2-bit dynamic predictor (16-entry BHT), switched by the generic `DYN_PRED`.
-- **Register file with one write port.** SWAP runs as two MOVs (SWAP-A, SWAP-B). The `SwapB` signal blocks forwarding from EX1/EX2.
-- **HLT handled in Decode:** the Halt flip-flop is set at once. A mispredict clears it if the HLT was on the wrong path.
-- **Interrupts:** a non-maskable `INTR.IN` (rising edge) is injected at fetch as a HW-INT pseudo-instruction. `INT 0/1` and `RTI` are supported, and the flags are saved and restored.
-- **Area-aware (Cyclone V ALMs) & TA-compliant:** 12-bit PC/SP, 1-port synchronous M10K, mandatory 2-word format with 14-bit IR Hold (`[31:18]`), 1-cycle reset support, 20-bit control word (no redundant `addr_src`/`save_ccr`/`mtor`/`in_sel`), no `Data2` in `EX1/EX2` or `EX2/MEM`, `AluSrc` folded into Decode (`Imm12` in `ID/EX1`), single-adder/single-33b-logical-shifter ALU with `IN.PORT` folded in, and un-reset pipeline data registers (311 total pipeline + IR Hold FFs, down from 423).
+Compiled with Quartus Prime Lite (default settings, static build `DYN_PRED = false`, top entity `processor`):
 
-## Repository layout
+| Metric | Value | Notes |
+|---|---|---|
+| **Logic utilization (ALMs)** | **547 / 32,070 (2%)** | Pure-LUT datapath & control |
+| **Total registers** | **653** | Includes 256 resettable FFs for `u_regfile` in Decode |
+| **Block memory bits / M10Ks** | **131,072 bits · 16 / 397 (4%)** | **100% exclusively `u_memory`** (4K × 32 main RAM; 0 auxiliary ROMs/MLABs) |
+| **DSP blocks** | **0 / 87 (0%)** | Zero DSP usage |
+| **Slow-corner Fmax (85 °C)** | **85.13 MHz** | Informational (unconstrained default pins) |
 
-```
+> The optional dynamic branch prediction build (`DYN_PRED = true`) adds a 16-entry 2-bit BHT while keeping **0 DSPs** and **16 M10Ks**.
+
+---
+
+## Architecture Highlights
+
+- **6-stage pipeline:** Fetch (`IF`), Decode (`ID`), Execute 1 (`EX1`, ALU & forwarding), Execute 2 (`EX2`, branch resolution, shared 12-bit SP/address adder), Memory (`MEM`), Write-back (`WB`).
+- **Unified Von Neumann memory:** single synchronous M10K port shared by instruction fetch, interrupt vector reads, and `MEM` stage (`MEM` has priority; structural hazard holds fetch for 1 cycle).
+- **2-word instructions:** 16/32-bit immediates and offsets live in word 2; word 1's active 14-bit header (`q[31:18]`) waits in `IR Hold` while word 2 is fetched.
+- **Full forwarding & hazard control:** newest-wins forwarding from `EX1/EX2`, `EX2/MEM`, and `MEM/WB` into `EX1`. Load-use stalls are 2 cycles at distance 1 and 1 cycle at distance 2.
+- **Static & dynamic branch prediction:** default static not-taken (`DYN_PRED = false`, resolved in `EX2`, 3-cycle penalty), plus a **2-bit 16-entry BHT** bonus (`DYN_PRED = true`). `JMP`/`CALL` redirect in Decode (`JumpAny = ImmWait · (JumpID + IsJcc · PredT)`, 1-cycle penalty).
+- **Single write-port register file in Decode:** `R0–R7` (all writable) stored in 256 resettable flip-flops with falling-edge WB writes (`NEG_EDGE_WR = true`) so WB writes are visible to Decode reads with zero bypass muxes. `SWAP` executes as two MOVs (`SWAP-A`, `SWAP-B`) with `SwapB` blocking forwarding from `EX1/EX2`.
+- **HLT handled in Decode:** sets the `Halt` flip-flop immediately and freezes fetch while older instructions drain; cleared automatically if the `HLT` was on a mispredicted branch path.
+- **Interrupts & 1-cycle reset:** rising-edge-triggered non-maskable `INTR.IN` injected at fetch as a `HW-INT` pseudo-instruction, plus software `INT 0/1` and `RTI` with saved/restored CCR flags. Full 1-cycle reset compliance.
+- **Area-optimized pure-LUT RTL ([DESIGN_CHANGES #1–#25](docs/phase2/DESIGN_CHANGES.md)):** 12-bit PC/SP, 20-bit control word, 14-bit `IR Hold`, `AluSrc` folded into Decode, `AND` folded into the 32-bit adder, `PASSB`/`NOT` folded into the 5-stage bidirectional barrel shifter, `IN.PORT` and `StoreSel` folded into the EX1 ALU result mux, one shared 12-bit EX2 adder for `SP ± 1` and `Rs + Offset`, deterministic NOP decoding for unused opcodes, and un-reset pipeline data registers.
+- **Interactive cycle-accurate simulator:** open [`docs/phase2/Pipeline_simulator.html`](docs/phase2/Pipeline_simulator.html) in any browser to step through scenarios, inspect live forwarding/hazards/BHT state, or assemble custom programs.
+
+---
+
+## Repository Layout
+
+```text
 .
-├── README.md               you are here
-├── CONTRIBUTING.md         rules: tools, VHDL style, git workflow, definition of done
+├── README.md                 project overview and synthesis results
+├── TA_DEMO.md                ModelSim & Quartus demo guide for all 9 TA test cases
+├── CONTRIBUTING.md           coding style, tools, and workflow guidelines
 ├── docs/
-│   ├── TEAM.md             work split, file ownership, milestones
-│   ├── GITHUB_SETUP.md     how the repo was set up (branch protection, labels, board)
-│   ├── ISA.md              instruction format and opcodes
-│   ├── CONTROL_SIGNALS.md  control word bit map + signals per instruction
-│   ├── PIPELINE.md         stages, pipeline registers, hazards, interrupts
-│   ├── phase1/             as submitted in Phase 1 + the TA's comments
-│   └── phase2/             current design: updated report, schematic, simulator, spec, design changes
-├── rtl/                    synthesizable VHDL, one entity per file
-│   ├── pkg/                cpu_pkg.vhd: shared types, opcodes, control records
-│   ├── memory/             memory (M10K), address select
-│   ├── fetch/              PC, PC control, vectors, interrupts/halt, BHT
-│   ├── decode/             control unit, register file, hazard unit, IR Hold/InstrSel
-│   ├── execute/            ALU, forwarding, CCR, branch unit, SP, address calc
-│   ├── mem_wb/             MEM stage, WB stage
-│   ├── pipeline_regs/      IF/ID, ID/EX1, EX1/EX2, EX2/MEM, MEM/WB
-│   └── top/                processor.vhd (integration)
+│   ├── ISA.md                instruction formats and opcodes
+│   ├── CONTROL_SIGNALS.md    20-bit control word bit map and per-instruction table
+│   ├── PIPELINE.md           stages, pipeline registers, hazards, interrupts
+│   ├── TEAM.md               module ownership and milestones
+│   ├── phase1/               Phase 1 submission (report, schematic, initial simulator)
+│   └── phase2/               final design: DESIGN_CHANGES.md, Pipeline_simulator.html,
+│                             TEST_PLAN.md, Schematic.drawio(.svg), report
+├── rtl/                      synthesizable VHDL (one entity per file)
+│   ├── pkg/                  cpu_pkg.vhd: shared types, opcodes, control records
+│   ├── memory/               memory.vhd (M10K), addr_sel.vhd
+│   ├── fetch/                pc_unit, pc_control, vector_addr, int_reset_halt, bht
+│   ├── decode/               control_unit, register_file, hazard_unit, instr_sel
+│   ├── execute/              alu, forwarding_unit, ccr_unit, branch_unit, sp_unit, addr_calc
+│   ├── mem_wb/               mem_stage, wb_stage
+│   ├── pipeline_regs/        if_id_reg, id_ex1_reg, ex1_ex2_reg, ex2_mem_reg, mem_wb_reg
+│   └── top/                  processor.vhd (top-level integration)
 ├── tb/
-│   ├── unit/               one self-checking testbench per RTL unit (<name>_tb.vhd)
-│   └── system/             processor_tb.vhd (runs a program)
-├── sim/                    ModelSim scripts
-│   ├── compile.do          compiles all RTL in order
-│   ├── unit/<name>.do      runs one unit testbench
-│   └── system/             run_program.do, run_all.do (regression), wave.do (demo waveform)
-├── assembler/              Python assembler: .asm → .mem (ModelSim) + .mif (Quartus)
-├── programs/               test programs (.asm) with expected results
-└── quartus/                Quartus Prime Lite 16.1 project (5CSEMA5F31C6)
+│   ├── unit/                 self-checking unit testbenches (<unit>_tb.vhd)
+│   └── system/               processor_tb.vhd (full-CPU program runner)
+├── TestCases/                all 9 TA test cases (5 pre-demo + 4 live discussion cases)
+├── sim/
+│   ├── compile.do            compiles all RTL in dependency order
+│   ├── unit/<unit>.do        runs individual unit testbenches
+│   ├── system/               run_program.do, run_all.do (team regression), wave.do
+│   └── ta/                   TA suite scripts (run_all.do + per-case .do scripts)
+├── assembler/                Python assembler (.asm → .mem for ModelSim + .mif for Quartus)
+├── programs/                 team regression test programs (.asm)
+├── tools/simcheck/           cycle-by-cycle RTL vs. reference simulator verification
+└── quartus/                  Quartus Prime Lite project (Cyclone V 5CSEMA5F31C6)
 ```
 
-## Quick start
+---
 
-**1. Assemble a program**
+## Quick Start
+
+### 1. Interactive Browser Simulator
+Open [`docs/phase2/Pipeline_simulator.html`](docs/phase2/Pipeline_simulator.html) directly in any browser — no server or build step required.
+
+### 2. Assemble a Program
 ```bash
-python assembler/assembler.py programs/basic.asm      # → programs/build/basic.mem / .mif
+python assembler/assembler.py programs/basic.asm                  # → programs/build/basic.mem / .mif
+python assembler/assembler.py --ta-hex TestCases/Memory.asm -o TestCases/build
 ```
 
-**2. Simulate in ModelSim.** In the ModelSim transcript, `cd` to the repo root first.
+### 3. Simulate in ModelSim
+In the ModelSim transcript, `cd` to the repository root first:
 ```tcl
-do sim/unit/alu.do                                                 # one unit test
-do sim/system/run_program.do programs/build/basic.mem 300    # whole CPU, 300 cycles
-do sim/system/run_all.do                                     # every program, both builds, self-checking
+do sim/ta/run_all.do                                              # all 9 TA test cases, static + dynamic (18/18)
+do sim/system/run_all.do                                          # full team regression suite, both builds
+do sim/unit/alu.do                                                # single unit testbench
+do sim/system/run_program.do programs/build/basic.mem 300         # single program, 300 cycles
 ```
 
-**3. Synthesize:** open `quartus/processor.qpf` in Quartus Prime Lite **16.1**, then *Processing → Start Compilation* and check *Flow Summary*. See [`quartus/README.md`](quartus/README.md).
+### 4. Synthesize in Quartus
+Open `quartus/processor.qpf` in Quartus Prime Lite (**16.1 / 20.1**), run *Processing → Start Compilation*, and inspect *Flow Summary* and *Fitter → Resource Utilization by Entity*. See [`quartus/README.md`](quartus/README.md) and [`TA_DEMO.md`](TA_DEMO.md).
 
-## Unit status
+---
 
-Update this table in the same PR that finishes a unit. Mark ✅ when the RTL is written **and** its testbench passes.
+## Verification & Unit Status
 
 | Unit | Owner | RTL | Testbench |
 |---|---|---|---|
-| cpu_pkg | all | ✅ | – |
-| memory, addr_sel | A | ✅ | ✅ |
-| pc_unit, pc_control, vector_addr | A | ✅ | ✅ |
-| int_reset_halt, bht (bonus) | A | ✅ | ✅ |
-| if_id_reg | A | ✅ | ✅ |
-| control_unit, register_file | B | ✅ | ✅ |
-| hazard_unit, instr_sel | B | ✅ | ✅ |
-| id_ex1_reg | B | ✅ | ✅ |
-| alu, forwarding_unit, ccr_unit | C | ✅ | ✅ |
-| branch_unit, sp_unit, addr_calc | C | ✅ | ✅ |
-| ex1_ex2_reg, ex2_mem_reg | C | ✅ | ✅ |
-| mem_stage, wb_stage, mem_wb_reg | D | ✅ | ✅ |
-| processor (top) | D + all | ✅ | ✅ |
-| assembler | D | ✅ | ✅ |
+| `cpu_pkg` | All | ✅ | – |
+| `memory`, `addr_sel` | A | ✅ | ✅ |
+| `pc_unit`, `pc_control`, `vector_addr` | A | ✅ | ✅ |
+| `int_reset_halt`, `bht` (bonus) | A | ✅ | ✅ |
+| `if_id_reg` | A | ✅ | ✅ |
+| `control_unit`, `register_file` | B | ✅ | ✅ |
+| `hazard_unit`, `instr_sel` | B | ✅ | ✅ |
+| `id_ex1_reg` | B | ✅ | ✅ |
+| `alu`, `forwarding_unit`, `ccr_unit` | C | ✅ | ✅ |
+| `branch_unit`, `sp_unit`, `addr_calc` | C | ✅ | ✅ |
+| `ex1_ex2_reg`, `ex2_mem_reg` | C | ✅ | ✅ |
+| `mem_stage`, `wb_stage`, `mem_wb_reg` | D | ✅ | ✅ |
+| `processor` (top) | D + All | ✅ | ✅ |
+| `assembler` | D | ✅ | ✅ |
+
+---
 
 ## Team
 
-| | Name | ID | GitHub | Area |
-|---|---|---|---|---|
-| A | Moaz Amr | 91250759 | [Moaz-Amr-Mohammed](https://github.com/Moaz-Amr-Mohammed) | Fetch, memory system, interrupts, BHT |
-| B | Mostafa Elshazly | 91250756 | [mostafaelshazly1](https://github.com/mostafaelshazly1) | Decode: control unit, register file, hazard unit |
-| C | Youssif Ahmed | 91250874 | [EngYoussifAhmedFouad](https://github.com/EngYoussifAhmedFouad) | Execute 1 & 2: ALU, forwarding, flags, branch, SP |
-| D | Mahmoud Aboelelaa | 91250690 | [mahmoudaboelelaa9-lab](https://github.com/mahmoudaboelelaa9-lab) | MEM/WB, integration, assembler, system tests, Quartus |
+| | Name | GitHub | Ownership |
+|---|---|---|---|
+| A | Moaz Amr | [Moaz-Amr-Mohammed](https://github.com/Moaz-Amr-Mohammed) | Fetch, memory system, interrupts, BHT |
+| B | Mostafa Elshazly | [mostafaelshazly1](https://github.com/mostafaelshazly1) | Decode: control unit, register file, hazard unit |
+| C | Youssif Ahmed | [EngYoussifAhmedFouad](https://github.com/EngYoussifAhmedFouad) | Execute 1 & 2: ALU, forwarding, flags, branch, SP |
+| D | Mahmoud Aboelelaa | [mahmoudaboelelaa9-lab](https://github.com/mahmoudaboelelaa9-lab) | MEM/WB, integration, assembler, system tests, Quartus |
 
-Details are in [`docs/TEAM.md`](docs/TEAM.md).
+More details in [`docs/TEAM.md`](docs/TEAM.md).
